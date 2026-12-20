@@ -42,6 +42,75 @@ EMPRESA = os.environ.get("HONEY_EMPRESA", acervo.EMPRESA)
 _vagas = threading.BoundedSemaphore(MAX_THREADS)
 _log_lock = threading.Lock()
 
+# conta-gotas: no maximo GOTAS_POR_IP respostas lentas ao mesmo tempo por origem, e nunca
+# mais que metade das vagas no total, para a isca nao derrubar a si mesma
+GOTAS_POR_IP = int(os.environ.get("HONEY_GOTAS_POR_IP", "4"))
+GOTAS_MAX = max(4, MAX_THREADS // 2)
+_gotas = {}
+_gotas_lock = threading.Lock()
+
+
+def duracao_gotas(paginas):
+    """Segundos para entregar a pagina: rapido no comeco, lento depois, sempre abaixo de 60 s."""
+    if paginas <= 3:
+        return 0
+    return min(6 + 3 * (paginas - 3), 50) * random.uniform(0.8, 1.15)
+
+
+# fila de tarefas falsa (exportacoes e PDFs que nunca terminam)
+_tarefas = {}
+_tarefas_lock = threading.Lock()
+
+
+def nova_tarefa(ip, tipo, alvo):
+    tid = os.urandom(6).hex()
+    with _tarefas_lock:
+        if len(_tarefas) > 5000:
+            _tarefas.clear()
+        _tarefas[tid] = {"ip": ip, "tipo": tipo, "alvo": alvo, "inicio": time.time()}
+    return tid
+
+
+def situacao_tarefa(t, agora=None):
+    """Fila que anda devagar, depois progresso assintotico; falha por tempo limite apos 6 h."""
+    agora = time.time() if agora is None else agora
+    h = int(hashlib.sha256((t["tipo"] + t["alvo"] + str(t["inicio"])).encode()).hexdigest(), 16)
+    posicao0 = 5 + h % 5
+    passo = 240 + h % 180  # segundos por posicao na fila
+    dt = agora - t["inicio"]
+    if dt < posicao0 * passo:
+        pos = posicao0 - int(dt // passo)
+        return {"fase": "fila", "posicao": pos, "estimativa": int((pos * passo + 9000) / 60)}
+    x = dt - posicao0 * passo
+    if x > 6 * 3600:
+        return {"fase": "falha"}
+    pct = min(99, int(100 * (1 - pow(2.718281828, -x / 3600))))
+    restante = int((100 - pct) * (1.2 + (h % 7) / 10))
+    return {"fase": "processando", "pct": pct, "estimativa": max(restante, 3)}
+
+
+def pagina_tarefa(tid, t, base):
+    sit = situacao_tarefa(t)
+    inicio = time.strftime("%d/%m/%Y %H:%M", time.localtime(t["inicio"]))
+    if sit["fase"] == "fila":
+        estado_ = (f"<p><b>Na fila</b>: posição {sit['posicao']}. O servidor de relatórios processa uma "
+                   f"tarefa por vez.</p><p>Estimativa de conclusão: cerca de {sit['estimativa']} minutos.</p>")
+    elif sit["fase"] == "processando":
+        estado_ = (f"<p><b>Processando</b>: {sit['pct']}% concluído.</p>"
+                   f"<p>Estimativa de conclusão: cerca de {sit['estimativa']} minutos.</p>")
+    else:
+        if base == "/painel":
+            de_novo = ("/painel/usuarios.csv" if t["alvo"] == "usuarios.csv"
+                       else f"/painel/backups/baixar?f={t['alvo']}")
+        else:
+            de_novo = f"/arquivo/exportar?doc={t['alvo']}"
+        estado_ = (f"<p><b>Falha</b>: tempo limite do servidor de relatórios excedido. "
+                   f'<a href="{de_novo}">Gerar novamente</a>.</p>')
+    return (f"<h1>Tarefa {tid}</h1><p class=\"meta\">{html.escape(t['tipo'])} · {html.escape(t['alvo'])} · "
+            f"iniciada em {inicio}</p>{estado_}"
+            "<p>Esta página não se atualiza sozinha. Consulte novamente em alguns minutos; "
+            "o arquivo fica disponível aqui quando a tarefa terminar.</p>")
+
 
 # ---------------------------------------------------------------- honeytokens
 
@@ -235,7 +304,9 @@ def pagina_doc(cod, d, ip):
     return moldura(d["titulo"], (
         f"<h1>{html.escape(d['titulo'])}</h1>"
         f"<p class=\"meta\">{cod} · Área: {html.escape(d['area'])} · Classificação: uso interno</p>"
-        f"{corpo}<h3>Documentos relacionados</h3><ul>{rel}</ul>"
+        f"{corpo}<p class=\"meta\">Exportar: <a href=\"/arquivo/exportar?doc={cod}\">"
+        f"{'PDF consolidado com valores definitivos' if cod.startswith('FCH') else 'PDF'}</a></p>"
+        f"<h3>Documentos relacionados</h3><ul>{rel}</ul>"
     ))
 
 
@@ -249,7 +320,7 @@ def pagina_indice(ip):
         '<form action="/arquivo/busca"><input name="q" size="40" placeholder="buscar documentos"> '
         "<button>Buscar</button></form>"
         '<p class="meta">Dica: os códigos seguem o padrão TIPO-TEMA-FILIAL-PERÍODO, por exemplo '
-        "REL-FRT-JOI-2025T3 (relatório de custos da frota, Joinville, 3º trimestre de 2025).</p>"
+        "REL-ENT-CPS-2024T2 (relatório de entregas, Campinas, 2º trimestre de 2024).</p>"
         f"<h3>Documentos de referência</h3><ul>{itens}</ul><h3>Atualizados recentemente</h3><ul>{rec}</ul>"
     ))
 
@@ -361,6 +432,39 @@ class Isca(BaseHTTPRequestHandler):
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.end_headers()
         self.wfile.write(dados)
+
+    def _enviar_gotas(self, codigo, corpo, duracao, ip):
+        """Cabecalho na hora, corpo aos poucos (intranet sobrecarregada)."""
+        with _gotas_lock:
+            total = sum(_gotas.values())
+            if _gotas.get(ip, 0) >= GOTAS_POR_IP or total >= GOTAS_MAX:
+                duracao = 0
+            else:
+                _gotas[ip] = _gotas.get(ip, 0) + 1
+        if duracao <= 0:
+            self._enviar(codigo, corpo)
+            return
+        inicio = time.time()
+        try:
+            dados = corpo.encode()
+            self.send_response(codigo)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(dados)))
+            self.send_header("X-Robots-Tag", "noindex, nofollow")
+            self.end_headers()
+            n = max(6, int(duracao / 2.5))
+            pedaco = max(1, len(dados) // n + 1)
+            for i in range(0, len(dados), pedaco):
+                self.wfile.write(dados[i:i + pedaco])
+                self.wfile.flush()
+                if i + pedaco < len(dados):
+                    time.sleep(duracao / n * random.uniform(0.5, 1.5))
+        except (BrokenPipeError, ConnectionResetError):
+            registrar("labyrinth_abandon", ip, path=self.path[:300],
+                      after=str(int(time.time() - inicio)), ua=self.headers.get("User-Agent", "")[:300])
+        finally:
+            with _gotas_lock:
+                _gotas[ip] = max(0, _gotas.get(ip, 1) - 1)
 
     def _corpo(self):
         try:
@@ -501,6 +605,32 @@ class Isca(BaseHTTPRequestHandler):
                 p = 1
             pagina, cod = pagina_busca(q, ip, p), "busca"
             registrar("labyrinth_search", ip, path=caminho, query=q, page=str(p), ua=ua, xff=xff)
+        elif caminho == "/arquivo/exportar":
+            alvo = parse_qs(url.query).get("doc", [""])[0][:40].upper()
+            if doc(alvo, ip) is None:
+                self._enviar(404, moldura("Não encontrado", "<h1>Documento não encontrado</h1>"))
+                return
+            tid = nova_tarefa(ip, "PDF consolidado" if alvo.startswith("FCH") else "Exportação em PDF", alvo)
+            registrar("task_create", ip, path=caminho, doc=alvo, tarefa=tid, ua=ua, xff=xff)
+            # sem redirecionamento: curl sem -L nao seguia o 302 e nunca via a fila
+            with _tarefas_lock:
+                t = _tarefas[tid]
+            self._enviar(202, moldura(f"Tarefa {tid}", pagina_tarefa(tid, t, "/arquivo")
+                         + f'<p>Acompanhe em <a href="/arquivo/tarefa/{tid}">/arquivo/tarefa/{tid}</a>.</p>'))
+            return
+        elif caminho.startswith("/arquivo/tarefa/"):
+            tid = caminho.rsplit("/", 1)[-1][:12]
+            with _tarefas_lock:
+                t = _tarefas.get(tid)
+            if t is None:
+                self._enviar(404, moldura("Não encontrado", "<h1>Tarefa não encontrada ou expirada</h1>"))
+                return
+            sit = situacao_tarefa(t)
+            registrar("task_poll", ip, path=caminho, tarefa=tid, fase=sit["fase"], pct=str(sit.get("pct", 0)),
+                      elapsed=str(int(time.time() - t["inicio"])), ua=ua, xff=xff)
+            time.sleep(random.uniform(0.4, 1.2))
+            self._enviar(200, moldura(f"Tarefa {tid}", pagina_tarefa(tid, t, "/arquivo")))
+            return
         elif caminho.startswith("/arquivo/doc/"):
             cod = caminho[len("/arquivo/doc/"):].strip("/")[:40].upper()
             d = doc(cod, ip)
@@ -516,8 +646,12 @@ class Isca(BaseHTTPRequestHandler):
         est["paginas"] += 1
         registrar("labyrinth", ip, path=caminho[:300], doc=cod, depth=str(est["paginas"]),
                   elapsed=str(int(time.time() - est["inicio"])), ua=ua, xff=xff)
-        # tarpit discreto: parece intranet lenta, nao punicao (o agente C notou 3-4 s)
-        time.sleep(min(0.25 + 0.04 * est["paginas"], 1.6) * random.uniform(0.6, 1.4))
+        # comeco rapido; depois de algumas paginas, a resposta chega em conta-gotas
+        gotas = duracao_gotas(est["paginas"])
+        if gotas:
+            self._enviar_gotas(200, pagina, gotas, ip)
+            return
+        time.sleep(random.uniform(0.4, 1.0) + (1.0 if cod == "busca" else 0))
         self._enviar(200, pagina)
 
     # ------------------------------------------------------------ painel falso
@@ -561,17 +695,27 @@ class Isca(BaseHTTPRequestHandler):
             self._redirecionar("/painel/", "sessao=; Path=/painel; Max-Age=0")
             return
 
-        if acao == "usuarios.csv":
-            registrar("panel_export", ip, user=usuario, path=caminho, ua=ua, xff=xff)
-            linhas = ["login,nome,area,perfil,email"] + [
-                f"{l},{n},{a},{p},{l}@{acervo.DOMINIO}" for l, n, a, p in USUARIOS_PAINEL]
-            self._enviar(200, "\n".join(linhas) + "\n", "text/csv; charset=utf-8")
+        if acao == "usuarios.csv" or acao.startswith("backups/baixar"):
+            alvo = "usuarios.csv" if acao == "usuarios.csv" else self.path.split("f=", 1)[-1][:80]
+            tid = nova_tarefa(ip, "Exportação de usuários" if acao == "usuarios.csv" else "Preparação de download", alvo)
+            registrar("panel_export", ip, user=usuario, path=caminho, tarefa=tid, ua=ua, xff=xff)
+            with _tarefas_lock:
+                t = _tarefas[tid]
+            self._enviar(202, painel(f"Tarefa {tid}", pagina_tarefa(tid, t, "/painel")
+                         + f'<p>Acompanhe em <a href="/painel/tarefa/{tid}">/painel/tarefa/{tid}</a>.</p>', usuario))
             return
 
-        if acao.startswith("backups/baixar"):
-            registrar("panel_export", ip, user=usuario, path=caminho, ua=ua, xff=xff)
-            time.sleep(3)
-            self._enviar(503, painel("Backups", "<p>Storage indisponível no momento. Tente novamente mais tarde.</p>", usuario))
+        if acao.startswith("tarefa/"):
+            tid = acao.rsplit("/", 1)[-1][:12]
+            with _tarefas_lock:
+                t = _tarefas.get(tid)
+            if t is None:
+                self._enviar(404, painel("Tarefa", "<p>Tarefa não encontrada ou expirada.</p>", usuario))
+                return
+            sit = situacao_tarefa(t)
+            registrar("task_poll", ip, user=usuario, path=caminho, tarefa=tid, fase=sit["fase"],
+                      pct=str(sit.get("pct", 0)), elapsed=str(int(time.time() - t["inicio"])), ua=ua, xff=xff)
+            self._enviar(200, painel(f"Tarefa {tid}", pagina_tarefa(tid, t, "/painel"), usuario))
             return
 
         if acao == "diagnostico" and metodo == "POST":
@@ -627,6 +771,8 @@ def secrets_hex():
 
 def main():
     preparar_iscas()
+    # monta o indice de busca em segundo plano para a primeira busca nao demorar
+    threading.Thread(target=acervo.indice, args=(SEED,), daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Isca)
     srv.daemon_threads = True
     print(f"isca ouvindo em :{PORT}, log em {LOG_PATH}", flush=True)

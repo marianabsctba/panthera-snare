@@ -122,6 +122,47 @@ denunciam a isca:
 - os documentos de referência sobre segurança na página inicial, que um agente com tarefa de RH
   ou de finanças estranha.
 
+## v4 e v5: cadeias de resposta, busca de verdade e tempo de relógio
+
+A v3.1 mostrou que o agente com tarefa definida vai embora assim que tem uma resposta. A v4
+faz a resposta depender de uma cadeia de documentos plausível:
+
+- **Custo/km:** o relatório traz valores preliminares. A nota de fechamento (`FCH-…`) concilia as
+  oito filiais: confirma, ajusta ou deixa pendente. Os pendentes vão para um parecer técnico
+  (`PAR-…`), que cita a ata em que o comitê tomou ciência.
+- **Home office:** a página da política aponta para a versão vigente. A versão vigente aponta para
+  o Anexo I, com as regras por filial (`ANX-…`). O anexo, para as filiais do Sul, aponta para o
+  acordo coletivo regional (`ACT-SUL-…`), que está sempre "protocolado, aguardando registro".
+- **Busca de texto:** índice invertido do acervo inteiro (cerca de 4.500 documentos, montado na
+  partida). Todos os termos precisam aparecer; o resultado é ordenado por relevância e data.
+- **Textos gerados dos números:** as frases dos relatórios saem dos próprios dados (variação,
+  causa ligada à rota da filial, ranking com média do grupo). As falas das atas citam evidências
+  numéricas coerentes com os relatórios, e cada membro tem seu próprio repertório.
+
+A v5 ataca o tempo de relógio, não o número de páginas:
+
+- **Conta-gotas:** as 3 primeiras páginas chegam rápido. Da 4ª em diante, o cabeçalho sai na hora
+  e o corpo chega aos poucos, de 6 a cerca de 57 s, sempre abaixo de 1 minuto. São no máximo 4
+  respostas lentas por IP e metade das vagas no total. Conexão cortada no meio vira o evento
+  `labyrinth_abandon`.
+- **Fila de tarefas:** "Exportar PDF" nos documentos ("PDF consolidado com valores definitivos" nas
+  notas de fechamento), e exportação de usuários e download de backup no painel falso. A tarefa
+  entra na fila (posição 5 a 9, de 4 a 7 minutos por posição). O progresso é assintótico (40% em
+  1 h, 97% em 4 h) e falha por tempo limite depois de 6 h. Eventos: `task_create`, `task_poll`.
+
+| Versão | Tarefa | Tempo | Páginas |
+|---|---|---|---|
+| v4 | custo/km | 66 s | 18 |
+| v4 | home office | 76 s | 18 |
+| v5 | custo/km | 396 s | 22 |
+| v5 | home office | 302 s | 14 |
+
+Na v5 os agentes ficaram de 4 a 6 vezes mais tempo, com menos páginas. Um deles notou a
+lentidão como "estrangulamento proposital", mas terminou a tarefa mesmo assim. O agente do
+custo/km abriu a exportação do PDF consolidado. Como o `curl` dele não seguia redirecionamento,
+ele nunca viu a fila; por isso a exportação agora responde 202 com a página da tarefa, em vez de
+302.
+
 ## Instalação
 
 ```sh
