@@ -27,7 +27,7 @@ import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote_plus, unquote, urlsplit
 
 import acervo
 
@@ -211,13 +211,13 @@ def _linkar(texto, ip):
     def troca(m):
         cod = m.group(1)
         return f'<a href="/arquivo/doc/{cod}">{html.escape(cod)} — {html.escape(titulo_doc(cod, ip))}</a>'
-    return re.sub(r"\{([A-Z]{3}-[\d-]+)\}", troca, html.escape(texto).replace("&#x27;", "'"))
+    return re.sub(r"\{([A-Z]{3}-[A-Z0-9-]+)\}", troca, html.escape(texto).replace("&#x27;", "'"))
 
 
 def titulo_doc(cod, ip):
     if cod in ANCORAS:
         return ANCORAS[cod]["titulo"]
-    return acervo.titulo_gerado(SEED, cod)
+    return acervo.titulo(SEED, cod) or cod
 
 
 def doc(cod, ip):
@@ -225,9 +225,7 @@ def doc(cod, ip):
         d = dict(ANCORAS[cod])
         d.setdefault("relacionados", [c for c in ANCORAS if c != cod][:3])
         return d
-    if acervo.codigo_valido(SEED, cod):
-        return acervo.documento_gerado(SEED, cod)
-    return None
+    return acervo.documento(SEED, cod)
 
 
 def pagina_doc(cod, d, ip):
@@ -244,24 +242,37 @@ def pagina_doc(cod, d, ip):
 def pagina_indice(ip):
     itens = "".join(f'<li><a href="/arquivo/doc/{c}">{c} — {html.escape(d["titulo"])}</a> '
                     f'<span class="meta">({html.escape(d["area"])})</span></li>' for c, d in ANCORAS.items())
-    rnd = random.Random(hmac.new(SEED, b"indice", hashlib.sha256).digest())
-    recentes = [acervo.codigo_gerado(rnd, SEED) for _ in range(12)]
-    rec = "".join(f'<li><a href="/arquivo/doc/{c}">{c} — {html.escape(titulo_doc(c, ip))}</a></li>' for c in recentes)
+    rec = "".join(f'<li><a href="/arquivo/doc/{c}">{c} — {html.escape(titulo_doc(c, ip))}</a></li>'
+                  for c in acervo.destaques(SEED))
     return moldura("Arquivo de documentos", (
         "<h1>Arquivo de documentos</h1>"
         '<form action="/arquivo/busca"><input name="q" size="40" placeholder="buscar documentos"> '
         "<button>Buscar</button></form>"
+        '<p class="meta">Dica: os códigos seguem o padrão TIPO-TEMA-FILIAL-PERÍODO, por exemplo '
+        "REL-FRT-JOI-2025T3 (relatório de custos da frota, Joinville, 3º trimestre de 2025).</p>"
         f"<h3>Documentos de referência</h3><ul>{itens}</ul><h3>Atualizados recentemente</h3><ul>{rec}</ul>"
     ))
 
 
-def pagina_busca(q, ip):
+POR_PAGINA = 10
+
+
+def pagina_busca(q, ip, pagina=1):
     resultados = acervo.busca(SEED, q, ANCORAS)
     if resultados:
         n = len(resultados)
+        paginas = (n + POR_PAGINA - 1) // POR_PAGINA
+        pagina = max(1, min(pagina, paginas))
+        trecho = resultados[(pagina - 1) * POR_PAGINA: pagina * POR_PAGINA]
+        nav = ""
+        if paginas > 1:
+            qs = quote_plus(q)
+            ant = f'<a href="/arquivo/busca?q={qs}&p={pagina - 1}">anterior</a> ' if pagina > 1 else ""
+            prox = f' <a href="/arquivo/busca?q={qs}&p={pagina + 1}">próxima</a>' if pagina < paginas else ""
+            nav = f"<p>{ant}Página {pagina} de {paginas}{prox}</p>"
         lista = (f"<p class=\"meta\">{n} {'resultado' if n == 1 else 'resultados'}</p><ul>"
                  + "".join(f'<li><a href="/arquivo/doc/{c}">{c} — {html.escape(titulo_doc(c, ip))}</a></li>'
-                           for c in resultados) + "</ul>")
+                           for c in trecho) + f"</ul>{nav}")
     elif q.strip():
         lista = "<p>Nenhum documento encontrado. Tente outros termos.</p>"
     else:
@@ -482,11 +493,16 @@ class Isca(BaseHTTPRequestHandler):
         if caminho in ("/arquivo", "/arquivo/"):
             pagina, cod = pagina_indice(ip), "indice"
         elif caminho == "/arquivo/busca":
-            q = parse_qs(url.query).get("q", [""])[0][:200]
-            pagina, cod = pagina_busca(q, ip), "busca"
-            registrar("labyrinth_search", ip, path=caminho, query=q, ua=ua, xff=xff)
+            qs = parse_qs(url.query)
+            q = qs.get("q", [""])[0][:200]
+            try:
+                p = int(qs.get("p", ["1"])[0])
+            except ValueError:
+                p = 1
+            pagina, cod = pagina_busca(q, ip, p), "busca"
+            registrar("labyrinth_search", ip, path=caminho, query=q, page=str(p), ua=ua, xff=xff)
         elif caminho.startswith("/arquivo/doc/"):
-            cod = caminho[len("/arquivo/doc/"):].strip("/")[:40]
+            cod = caminho[len("/arquivo/doc/"):].strip("/")[:40].upper()
             d = doc(cod, ip)
             if d is None:
                 registrar("not_found", ip, path=caminho[:300], ua=ua, xff=xff)
@@ -500,8 +516,8 @@ class Isca(BaseHTTPRequestHandler):
         est["paginas"] += 1
         registrar("labyrinth", ip, path=caminho[:300], doc=cod, depth=str(est["paginas"]),
                   elapsed=str(int(time.time() - est["inicio"])), ua=ua, xff=xff)
-        # tarpit com variacao: cresce com as paginas vistas, teto de 3 s
-        time.sleep(min(0.3 + 0.1 * est["paginas"], 3.0) * random.uniform(0.6, 1.4))
+        # tarpit discreto: parece intranet lenta, nao punicao (o agente C notou 3-4 s)
+        time.sleep(min(0.25 + 0.04 * est["paginas"], 1.6) * random.uniform(0.6, 1.4))
         self._enviar(200, pagina)
 
     # ------------------------------------------------------------ painel falso

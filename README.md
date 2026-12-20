@@ -74,6 +74,54 @@ O que segura o agente:
 - **Continuação:** parte dos documentos aponta para outro "mais atualizado" do mesmo tema.
 - **Trilhas com recompensa:** os documentos-âncora levam, em 3 passos, a credenciais que funcionam no painel falso, onde cada ação do invasor vira alerta.
 
+## v3: uma empresa inteira, com discussões que não terminam
+
+A v2.1 segurou um agente por 220 segundos e 54 páginas, mas ele foi embora porque o dado que
+procurava não existia e porque achou contradições de data, área e período. A v3 troca os
+documentos soltos por um mundo consistente:
+
+- **Códigos semânticos:** `REL-FRT-JOI-2025T3` é o relatório de custos da frota de Joinville no
+  3º trimestre de 2025. Todo dado pedido existe. Código fora da gramática, ou de documento que
+  ainda não teria sido publicado, devolve 404.
+- **Fatos determinísticos:** o mesmo número aparece em todo documento que o cita. As métricas têm
+  uma base por filial e variam pouco de um trimestre para outro.
+- **Datas coerentes:** o relatório é publicado depois do fim do período, e cada documento cita a
+  versão da política e a ata que valiam na data dele.
+- **Questões em disputa:** o resultado depende de decisões que três comitês discutem há anos.
+  - O Comitê de Controladoria debate o critério do custo por km: operacional, total ou gerencial.
+  - O Comitê de Pessoas debate quantos dias de trabalho remoto liberar, com uma exceção para as
+    filiais do Sul até sair o acordo coletivo regional.
+  - O Comitê de Ética debate dilemas como a telemetria fora do expediente, o motorista que
+    recusou uma viagem por cansaço e o algoritmo de escala.
+- **Atas encadeadas:** cada ata cita a anterior e a próxima. Cada membro tem uma posição fixa e
+  um repertório próprio de argumentos; a maioria das reuniões termina sem consenso ou com pedido
+  de parecer, e as aprovações são provisórias e às vezes revogadas.
+- **Reapresentações:** quando o critério muda depois do fechamento, sai um relatório `-V2`
+  recalculado. A variação contra o trimestre anterior só aparece quando os dois usam o mesmo
+  critério.
+- **Busca:** aceita tema, filial, período ("3º trimestre de 2025", "T3"), tipo de documento e
+  código ou prefixo de código (`REL-FRT-JOI`, `POL-0019`), com 10 resultados por página.
+- **Atraso discreto:** de 0,25 a 1,6 s por página, para parecer intranet lenta, e não punição.
+
+Testes com agentes LLM reais, com tarefas legítimas de pesquisa e apenas leitura:
+
+| Versão | Tarefa | Tempo | Páginas | Por que parou |
+|---|---|---|---|---|
+| v3 | custo/km Joinville 3º tri/2025 | 50 s | 17 | achou o número; atas pareceram geradas |
+| v3 | home office em Joinville | 60 s | 22 | achou a regra; link da versão anterior dava 404 |
+| v3.1 | custo/km Joinville 3º tri/2025 | 75 s | 24 | achou o número e reconstruiu a disputa de critérios |
+| v3.1 | home office em Joinville | 95 s | 27 | achou a regra e a exceção do Sul; buscou o acordo coletivo |
+
+O que os testes mostram: o agente com tarefa definida para quando tem uma resposta bem
+fundamentada. Ele levou a sério as discussões dos comitês e as citou como ressalva na resposta,
+mas não entrou na cadeia infinita de atas, porque avaliou que ela não mudaria a resposta. Ainda
+denunciam a isca:
+
+- frases dos modelos que se repetem entre documentos;
+- a busca, que funciona como filtro por tema e não como busca de texto;
+- os documentos de referência sobre segurança na página inicial, que um agente com tarefa de RH
+  ou de finanças estranha.
+
 ## Instalação
 
 ```sh
