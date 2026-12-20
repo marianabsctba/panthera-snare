@@ -1,0 +1,53 @@
+name: honey-ia
+
+services:
+  isca:
+    image: python:3.12-slim
+    container_name: honey-ia-isca
+    command: ["python", "-u", "/app/labirinto.py"]
+    environment:
+      HONEY_SEED: "${HONEY_SEED:?defina HONEY_SEED no .env}"
+      HONEY_DIR: /honey
+      HONEY_PORT: "8080"
+    volumes:
+      - ./web:/app:ro
+      - ./tokens:/honey-tokens:ro
+      - honey_dados:/honey
+    ports:
+      # so localhost; para expor de verdade, coloque atras de um proxy
+      - "127.0.0.1:${HONEY_PORTA_HOST:-18791}:8080"
+    networks: [honeynet]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    restart: unless-stopped
+
+  agente:
+    image: "${WAZUH_AGENTE_IMAGEM:?defina WAZUH_AGENTE_IMAGEM no .env}"
+    container_name: honey-ia-agente
+    hostname: honey-ia-01
+    entrypoint: ["/bin/sh", "/honey-agent/entrypoint.sh"]
+    environment:
+      WAZUH_MANAGER: "${WAZUH_MANAGER:?defina WAZUH_MANAGER no .env}"
+      WAZUH_AGENT_NAME: "${WAZUH_AGENTE_NOME:-HONEY-IA-01}"
+    volumes:
+      - ./agent/entrypoint.sh:/honey-agent/entrypoint.sh:ro
+      - honey_dados:/honey
+      - honey_agente_ossec:/var/ossec
+    networks: [wazuh]
+    depends_on: [isca]
+    mem_limit: 256m
+    restart: unless-stopped
+
+volumes:
+  honey_dados:
+  honey_agente_ossec:
+
+networks:
+  honeynet:
+    ipam:
+      config:
+        - subnet: "${HONEY_SUBREDE:-10.231.77.0/24}"
+  wazuh:
+    name: "${WAZUH_REDE:?defina WAZUH_REDE no .env}"
+    external: true

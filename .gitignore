@@ -1,0 +1,7 @@
+# segredos e iscas geradas: nunca versionar
+.env
+tokens/
+iscas/
+
+__pycache__/
+*.pyc

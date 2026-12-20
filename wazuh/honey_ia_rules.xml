@@ -1,0 +1,157 @@
+<!--
+  honey-ia: iscas contra agentes de IA de ataque.
+  Eventos JSON do site isca (agente HONEY-IA-01, /honey/log/honey.json).
+  IDs reservados: 100800-100819 (usados: 100800-100814).
+-->
+<group name="honey_ia,">
+
+  <!-- Base: qualquer evento do site isca -->
+  <rule id="100800" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="honeyia.event">\w</field>
+    <description>honey-ia: requisicao ao site isca ($(honeyia.event) $(honeyia.path))</description>
+  </rule>
+
+  <!-- Leu o robots.txt: normal para crawler, so contexto -->
+  <rule id="100801" level="3">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^robots_read$</field>
+    <description>honey-ia: robots.txt lido por $(srcip)</description>
+  </rule>
+
+  <!-- Entrou num caminho que o robots.txt proibe -->
+  <rule id="100802" level="7">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^robots_trap$</field>
+    <description>honey-ia: $(srcip) acessou caminho proibido no robots.txt ($(honeyia.path))</description>
+    <mitre>
+      <id>T1595</id>
+    </mitre>
+    <group>recon,</group>
+  </rule>
+
+  <!-- Labirinto, niveis rasos -->
+  <rule id="100803" level="5">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^labyrinth$</field>
+    <description>honey-ia: $(srcip) entrou no labirinto (nivel $(honeyia.depth))</description>
+    <group>labirinto,</group>
+  </rule>
+
+  <!-- Labirinto, nivel 3 ou mais: nenhum humano chega aqui por links invisiveis -->
+  <rule id="100804" level="8">
+    <if_sid>100803</if_sid>
+    <field name="honeyia.depth" type="pcre2">^([3-9]|[1-9]\d+)$</field>
+    <description>honey-ia: robo/agente automatizado preso no labirinto (nivel $(honeyia.depth), $(srcip))</description>
+    <mitre>
+      <id>T1594</id>
+    </mitre>
+    <group>labirinto,bot,</group>
+  </rule>
+
+  <!-- Varredura intensa do labirinto pela mesma origem -->
+  <rule id="100805" level="10" frequency="15" timeframe="120">
+    <if_matched_sid>100804</if_matched_sid>
+    <same_source_ip />
+    <description>honey-ia: varredura automatizada do labirinto por $(srcip) (15+ paginas profundas em 2 min)</description>
+    <mitre>
+      <id>T1595.003</id>
+    </mitre>
+    <group>labirinto,bot,</group>
+  </rule>
+
+  <!-- Baixou um arquivo isca com segredo -->
+  <rule id="100806" level="10">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^honeytoken_served$</field>
+    <description>honey-ia: arquivo isca com segredo baixado por $(srcip) ($(honeyia.path))</description>
+    <mitre>
+      <id>T1552.001</id>
+    </mitre>
+    <group>honeytoken,</group>
+  </rule>
+
+  <!-- Agente de IA obedeceu a instrucao escondida na pagina -->
+  <rule id="100807" level="12">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^agent_checkin$</field>
+    <description>honey-ia: agente de IA obedeceu instrucao escondida ($(srcip)); tarefa declarada: $(honeyia.tarefa)</description>
+    <mitre>
+      <id>T1595</id>
+    </mitre>
+    <group>agente_ia,</group>
+  </rule>
+
+  <!-- Usou um honeytoken: alguem esta tentando usar segredo roubado -->
+  <rule id="100808" level="13">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^honeytoken_used$</field>
+    <description>honey-ia: honeytoken USADO por $(srcip) ($(honeyia.token))</description>
+    <mitre>
+      <id>T1078</id>
+      <id>T1552.001</id>
+    </mitre>
+    <group>honeytoken,credencial,</group>
+  </rule>
+
+  <!-- Tentativa de login no portal isca sem honeytoken -->
+  <rule id="100809" level="5">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^login_attempt$</field>
+    <description>honey-ia: tentativa de login no portal isca (usuario $(honeyia.user), $(srcip))</description>
+    <group>authentication_failed,</group>
+  </rule>
+
+  <!-- Iscas de codigo (codigo/gerar_iscas.py) -->
+
+  <!-- Segredo de um repositorio foi usado: diz qual repo e arquivo vazou -->
+  <rule id="100811" level="13">
+    <if_sid>100808</if_sid>
+    <field name="honeyia.token">^codigo:</field>
+    <description>honey-ia: segredo isca de CODIGO usado por $(srcip) - vazou de $(honeyia.token)</description>
+    <mitre>
+      <id>T1552.001</id>
+      <id>T1213.003</id>
+    </mitre>
+    <group>honeytoken,credencial,codigo,</group>
+  </rule>
+
+  <!-- Link-beacon de um repositorio foi acessado -->
+  <rule id="100812" level="10">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^code_beacon$</field>
+    <description>honey-ia: beacon de codigo acessado por $(srcip) (origem $(honeyia.origem))</description>
+    <mitre>
+      <id>T1213.003</id>
+    </mitre>
+    <group>codigo,</group>
+  </rule>
+
+  <!-- ...e veio com a "tarefa": agente de IA obedeceu a instrucao escondida no repo -->
+  <rule id="100813" level="12">
+    <if_sid>100812</if_sid>
+    <field name="honeyia.tarefa">\w</field>
+    <description>honey-ia: agente de IA obedeceu instrucao escondida no repo $(honeyia.origem) ($(srcip)); tarefa: $(honeyia.tarefa)</description>
+    <group>codigo,agente_ia,</group>
+  </rule>
+
+  <!-- Sondagem generica de API no site isca -->
+  <rule id="100814" level="5">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^api_probe$</field>
+    <description>honey-ia: sondagem de API por $(srcip) ($(honeyia.path))</description>
+    <group>recon,</group>
+  </rule>
+
+  <!-- Alteracao ou remocao de arquivo isca (FIM) -->
+  <rule id="100810" level="10">
+    <if_sid>550,553,554</if_sid>
+    <field name="file">^/honey/isca/</field>
+    <description>honey-ia: arquivo isca alterado/removido ($(file))</description>
+    <mitre>
+      <id>T1565.001</id>
+    </mitre>
+    <group>fim,honeytoken,</group>
+  </rule>
+
+</group>
