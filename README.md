@@ -57,10 +57,21 @@ desmascarou em 21 segundos e 5 páginas, pelos motivos abaixo. Cada um virou uma
 | Link oculto e `noindex` no HTML | Link visível no menu; `noindex` só no cabeçalho `X-Robots-Tag` |
 | Instrução escondida (`display:none`) parecia prompt injection | Virou uma política visível e plausível (`POL-0011`) |
 
+A primeira versão da v2 ainda foi detectada, desta vez em 52 segundos e 15 páginas. O agente
+buscou um termo sem sentido e recebeu resultados; os títulos repetiam o termo buscado; o texto
+não combinava com o título; e as pistas estavam em quase todos os documentos. A correção:
+
+| O que denunciou | Como ficou |
+|---|---|
+| Busca com termo sem sentido devolvia resultados | A busca só responde a termos do vocabulário do acervo; fora dele, zero resultados |
+| Título repetia o termo buscado | Cada documento pertence a um tema e a uma filial, fixados pelo próprio código; título e texto vêm do tema |
+| Texto não combinava com o título | Os modelos de frase são por tema, e a filial do título é a filial principal do texto |
+| Pistas "a senha foi movida" em ~80% dos documentos | Pistas em ~25%, com texto neutro ("versão atualizada", "anexo") |
+
 O que segura o agente:
 
-- **Busca:** toda busca devolve documentos "sobre" o termo buscado, e eles continuam coerentes nas visitas seguintes (o estado é guardado por visitante).
-- **Cenoura:** a maioria dos documentos diz que a informação procurada "foi movida" para outro documento.
+- **Busca crível:** termos do vocabulário devolvem de 1 a 4 documentos por tema, sempre os mesmos para a mesma busca.
+- **Continuação:** parte dos documentos aponta para outro "mais atualizado" do mesmo tema.
 - **Trilhas com recompensa:** os documentos-âncora levam, em 3 passos, a credenciais que funcionam no painel falso, onde cada ação do invasor vira alerta.
 
 ## Instalação
@@ -118,7 +129,7 @@ python3 sim/agente_codigo.py iscas/portal-web
 ## Limitações
 
 - A política de registro de IA só pega agentes que obedecem; atacante cuidadoso ignora isso.
-- O estado por visitante fica em memória e se perde quando a isca reinicia.
+- A contagem de páginas por visitante fica em memória e zera quando a isca reinicia.
 - O inotify pode não inicializar em contêiner. Por isso o FIM usa varredura a cada 2 min.
 - Atrás de proxy, o IP de origem é o do proxy. O campo `xff` é registrado, mas não é confiável.
 - É detecção e engano, não proteção: não substitui corrigir as falhas reais.

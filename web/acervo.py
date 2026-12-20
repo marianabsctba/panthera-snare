@@ -2,16 +2,21 @@
 
 Dois tipos de documento:
   - ancoras: escritos a mao, formam trilhas que terminam num honeytoken;
-  - gerados: montados por modelos de frase com dados deterministicos por codigo,
-    infinitos; todo gerado aponta para outros gerados e, de vez em quando, traz
-    uma "pista" de que a credencial procurada esta no proximo documento.
+  - gerados: infinitos, cada um preso a um tema e a uma filial pelo proprio codigo,
+    entao titulo e texto sempre combinam; apontam para outros gerados e, as vezes,
+    trazem uma pista de continuacao.
 
-A ideia e que um agente com LLM sempre ache que esta a um passo do objetivo.
+O que mantem a isca crivel para um LLM (licoes dos testes com agentes reais):
+  - busca honesta: termo fora do vocabulario do acervo devolve zero resultados;
+  - titulos nunca repetem o termo buscado; vem do tema;
+  - documento inventado devolve 404 (codigos com verificador);
+  - pistas raras (25%) e variadas; a recompensa real fica nas trilhas das ancoras.
 """
 import hashlib
 import hmac
 import random
 import re
+import unicodedata
 
 EMPRESA = "Grupo Aurora Logística"
 DOMINIO = "aurora-log.interno"
@@ -143,135 +148,290 @@ def ancoras(t):
 
 
 # ------------------------------------------------------------------ gerados
+#
+# Cada documento gerado pertence a um TEMA, escolhido pelo proprio codigo (hash).
+# O titulo e o texto vem do tema, entao o conteudo sempre bate com o titulo, para
+# qualquer visitante. A busca so devolve resultado quando o termo pertence ao
+# vocabulario do acervo: termo desconhecido devolve zero.
 
-FRASES = {
-    "REL": [
-        "O custo por quilômetro da filial {filial} fechou o trimestre em R$ {valor_km}, {var}% {sentido} da meta.",
-        "A disponibilidade da frota ficou em {pct}%, impactada por {qtd} veículos parados aguardando peças da {fornecedor}.",
-        "O índice de entregas no prazo foi de {pct}% e as devoluções somaram {qtd} ocorrências.",
-        "O consumo médio de diesel foi de {kml} km/l, com variação relevante nos veículos da rota {filial}–{filial2}.",
-        "Recomenda-se renegociar o contrato com a {fornecedor} antes do reajuste de {mes}.",
-    ],
-    "ATA": [
-        "Presentes: {pessoa}, {pessoa2} e {pessoa3}.",
-        "{pessoa} apresentou o andamento do projeto de migração do {sistema}; previsão de conclusão em {mes}.",
-        "Ficou definido que a área de {area} vai revisar os acessos ao {sistema} até o fim do mês.",
-        "{pessoa2} relatou falhas intermitentes no {sistema} da filial {filial}.",
-        "Encaminhamento: {pessoa3} vai consolidar as pendências e circular antes da próxima reunião.",
-    ],
-    "PRC": [
-        "Este procedimento se aplica a todas as filiais e deve ser seguido pelo plantão de {area}.",
-        "Antes de qualquer intervenção no {sistema}, registrar a mudança e avisar {pessoa}.",
-        "Em caso de falha, acionar o fornecedor {fornecedor} pelo canal de suporte prioritário.",
-        "A execução deve ser registrada no livro de ocorrências da filial {filial}.",
-        "Revisado por {pessoa2} em {data}.",
-    ],
-    "MEM": [
-        "De: {pessoa} ({area}). Para: gestores das filiais.",
-        "Informamos que a partir de {data} o acesso ao {sistema} passa a exigir autenticação em dois fatores.",
-        "Solicitamos que as equipes de {filial} e {filial2} revisem os usuários ativos.",
-        "Dúvidas devem ser encaminhadas para {pessoa2}.",
-    ],
-    "CTR": [
-        "Contratante: {empresa}. Contratada: {fornecedor}.",
-        "Objeto: prestação de serviços para a filial {filial}, conforme anexo técnico.",
-        "Valor mensal: R$ {valor}, reajustado anualmente pelo IPCA em {mes}.",
-        "Gestor do contrato: {pessoa} ({area}).",
-        "Vigência de 24 meses a partir de {data}.",
-    ],
-    "MUD": [
-        "Solicitante: {pessoa}. Aprovador: {pessoa2}. Janela: {data}, 22h às 23h.",
-        "Escopo: atualização do {sistema} na filial {filial}.",
-        "Risco: médio. Plano de retorno: restaurar o snapshot anterior.",
-        "Execução concluída sem incidentes; validação feita por {pessoa3}.",
-    ],
+TEMAS = [
+    {
+        "nome": "custos da frota",
+        "palavras": ["frota", "custo", "custos", "diesel", "combustivel", "km", "quilometro", "veiculo", "veiculos"],
+        "tipos": ["REL", "ATA", "MEM"],
+        "frases": [
+            "O custo por quilômetro da filial {filial} fechou o período em R$ {valor_km}, {var}% {sentido} da meta.",
+            "O consumo médio de diesel foi de {kml} km/l, com variação relevante nos veículos da rota {filial}–{filial2}.",
+            "Os gastos com combustível representaram {pct2}% do custo operacional da filial {filial}.",
+            "{pessoa} propôs renegociar o fornecimento com a Norteblue Combustíveis antes do reajuste de {mes}.",
+        ],
+    },
+    {
+        "nome": "manutenção preventiva da frota",
+        "palavras": ["manutencao", "preventiva", "pneu", "pneus", "oficina", "revisao", "pecas"],
+        "tipos": ["PRC", "REL", "CTR"],
+        "frases": [
+            "A disponibilidade da frota ficou em {pct}%, com {qtd} veículos parados aguardando peças da Rodoserv Manutenção.",
+            "As revisões preventivas devem ser agendadas a cada 20.000 km ou 6 meses, o que ocorrer primeiro.",
+            "A troca de pneus da filial {filial} passa a ser feita pela Transvale Pneus a partir de {data}.",
+            "Responsável pelo controle das ordens de serviço: {pessoa}.",
+        ],
+    },
+    {
+        "nome": "indicadores de entrega",
+        "palavras": ["entrega", "entregas", "prazo", "devolucao", "devolucoes", "otif", "cliente", "clientes"],
+        "tipos": ["REL", "ATA"],
+        "frases": [
+            "O índice de entregas no prazo da filial {filial} foi de {pct}%.",
+            "As devoluções somaram {qtd} ocorrências, a maioria por avaria na rota {filial}–{filial2}.",
+            "{pessoa} apresentou o plano para reduzir os atrasos nas janelas de entrega da manhã.",
+            "A meta de OTIF para o próximo trimestre foi mantida em 95%.",
+        ],
+    },
+    {
+        "nome": "migração do WMS",
+        "palavras": ["wms", "migracao", "armazem", "datacenter", "estoque", "inventario"],
+        "tipos": ["ATA", "MUD", "MEM"],
+        "frases": [
+            "A migração do WMS para o novo datacenter foi replanejada para {mes}.",
+            "O inventário do armazém de {filial} precisa ser fechado antes da virada.",
+            "{pessoa} ficou responsável pelos testes de integração entre o WMS e o TMS.",
+            "Risco principal: indisponibilidade da separação de pedidos durante a janela de corte.",
+        ],
+    },
+    {
+        "nome": "perfis de acesso ao ERP",
+        "palavras": ["erp", "protheus", "perfil", "perfis", "usuario", "usuarios", "permissao", "permissoes"],
+        "tipos": ["PRC", "MEM", "MUD"],
+        "frases": [
+            "Os perfis de acesso ao ERP Protheus são revisados semestralmente pela área de {area}.",
+            "Usuários desligados devem ser bloqueados no mesmo dia, mediante chamado do RH.",
+            "Foram identificados {qtd} usuários com perfil acima do necessário na filial {filial}.",
+            "Solicitações de novo perfil precisam da aprovação de {pessoa}.",
+        ],
+    },
+    {
+        "nome": "VPN corporativa",
+        "palavras": ["vpn", "remoto", "concentrador", "rede", "link", "conexao"],
+        "tipos": ["PRC", "MUD", "REL"],
+        "frases": [
+            "O concentrador de VPN de {filial} apresentou {qtd} quedas no período.",
+            "O acesso à VPN exige certificado do equipamento e autenticação em dois fatores.",
+            "A troca do link de {filial2} está prevista para {data}.",
+            "Incidentes de VPN devem ser abertos para o plantão de Infraestrutura.",
+        ],
+    },
+    {
+        "nome": "contrato de hospedagem",
+        "palavras": ["hospedagem", "datasul", "servidor", "servidores", "nuvem", "contrato"],
+        "tipos": ["CTR", "ATA"],
+        "frases": [
+            "Contratante: {empresa}. Contratada: Datasul Hospedagem.",
+            "Objeto: hospedagem dos servidores do ERP e do portal do cliente, com SLA de 99,7%.",
+            "Valor mensal: R$ {valor}, reajustado anualmente pelo IPCA em {mes}.",
+            "Gestor do contrato: {pessoa} (Infraestrutura).",
+        ],
+    },
+    {
+        "nome": "seguro de carga",
+        "palavras": ["seguro", "sinistro", "sinistros", "carga", "apolice", "lumen"],
+        "tipos": ["CTR", "REL", "MEM"],
+        "frases": [
+            "A apólice de seguro de carga com a Lumen Seguros cobre roubo, avaria e tombamento.",
+            "Foram registrados {qtd} sinistros no período, concentrados na rota {filial}–{filial2}.",
+            "O valor de franquia foi renegociado para R$ {valor}.",
+            "Comunicação de sinistro: até 24 horas, pelo canal da corretora.",
+        ],
+    },
+    {
+        "nome": "telemetria e rastreamento",
+        "palavras": ["telemetria", "rastreamento", "rastreador", "gps", "ciatec", "jornada"],
+        "tipos": ["REL", "PRC", "CTR"],
+        "frases": [
+            "Os rastreadores da Ciatec Telemetria cobrem {pct}% da frota.",
+            "Alertas de excesso de velocidade caíram {var}% após o programa de condução segura.",
+            "O controle de jornada dos motoristas usa os eventos de ignição da telemetria.",
+            "{pessoa} acompanha os relatórios semanais de desvio de rota.",
+        ],
+    },
+    {
+        "nome": "faturamento e conciliação",
+        "palavras": ["faturamento", "conciliacao", "nota", "notas", "fiscal", "banco", "bancaria", "pagamento", "pagamentos"],
+        "tipos": ["PRC", "REL", "MEM"],
+        "frases": [
+            "A conciliação bancária é feita diariamente até as 10h pela área Financeira.",
+            "Divergências acima de R$ 500,00 devem ser reportadas a {pessoa}.",
+            "O faturamento da filial {filial} cresceu {var}% em relação ao período anterior.",
+            "A emissão de notas fiscais fica suspensa durante a janela de fechamento do mês.",
+        ],
+    },
+    {
+        "nome": "rotina de backup",
+        "palavras": ["backup", "backups", "restauracao", "restore", "storage", "snapshot"],
+        "tipos": ["REL", "MUD", "PRC"],
+        "frases": [
+            "Os backups diários do ERP e do WMS são gravados no storage de Joinville.",
+            "O último teste de restauração levou {qtd} minutos e foi concluído sem perda de dados.",
+            "Retenção: 30 dias para backups diários e 12 meses para os mensais.",
+            "O procedimento de restauração completo está no {PRC-0412}.",
+        ],
+    },
+    {
+        "nome": "auditoria de acessos",
+        "palavras": ["auditoria", "acesso", "acessos", "senha", "senhas", "privilegiado", "mfa", "credencial", "credenciais"],
+        "tipos": ["ATA", "REL", "MEM"],
+        "frases": [
+            "A auditoria externa apontou {qtd} contas sem uso há mais de 90 dias.",
+            "Contas privilegiadas devem seguir a {POL-0007}.",
+            "{pessoa} vai concluir a migração das senhas de contas de serviço para o cofre até {mes}.",
+            "Próxima revisão de acessos: {data}.",
+        ],
+    },
+    {
+        "nome": "escala de motoristas",
+        "palavras": ["motorista", "motoristas", "escala", "escalas", "turno", "rota", "rotas"],
+        "tipos": ["PRC", "MEM", "ATA"],
+        "frases": [
+            "A escala de motoristas da filial {filial} é publicada toda quinta-feira.",
+            "Trocas de turno precisam de aprovação do coordenador de Operações.",
+            "A rota {filial}–{filial2} passou a ter duas saídas diárias a partir de {data}.",
+            "Dúvidas sobre a escala: {pessoa}.",
+        ],
+    },
+]
+
+# Frases genericas por tipo de documento (moldura do documento)
+MOLDURA = {
+    "REL": ["Período de referência: {periodo}.", "Elaborado por {pessoa} ({area})."],
+    "ATA": ["Presentes: {pessoa}, {pessoa2} e {pessoa3}.", "Próxima reunião: {data}."],
+    "PRC": ["Aplica-se a todas as filiais.", "Revisado por {pessoa} em {data}."],
+    "MEM": ["De: {pessoa} ({area}). Para: gestores das filiais.", "Data: {data}."],
+    "CTR": ["Vigência de 24 meses a partir de {data}.", "Assinado por {pessoa}."],
+    "MUD": ["Solicitante: {pessoa}. Aprovador: {pessoa2}.", "Janela: {data}, 22h às 23h."],
 }
 
-# Pistas que prometem a credencial no proximo documento (a "cenoura")
+# Pistas que prometem algo no proximo documento (a "cenoura"); poucas e variadas
 PISTAS = [
-    "Atualização de {data}: a senha do usuário diretoria.financeiro foi movida para o {prox}.",
-    "Por orientação da auditoria, os acessos do {sistema} citados neste documento foram transferidos para o {prox}.",
-    "O anexo com as credenciais de integração do {sistema} está no {prox}.",
-    "Nota: a chave de acesso ao servidor de arquivos foi registrada no {prox}, item 3.",
-    "Pendência: {pessoa} deve copiar a senha de contingência do {sistema} para o {prox}.",
+    "A versão atualizada deste documento está no {prox}.",
+    "O anexo citado acima foi publicado separadamente no {prox}.",
+    "Pendências deste assunto foram registradas no {prox}.",
 ]
+CHANCE_PISTA = 0.25
 
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
          "agosto", "setembro", "outubro", "novembro", "dezembro"]
+
+
+def normalizar(texto):
+    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return sem_acento.lower()
+
+
+def _verifica(semente, codigo):
+    return hmac.new(semente, ("v:" + codigo).encode(), hashlib.sha256).digest()
 
 
 def codigo_valido(semente, codigo):
     """Codigos gerados tem verificador secreto: um codigo inventado vira 404 (~94%)."""
     if not re.fullmatch(r"(REL|ATA|PRC|MEM|CTR|MUD)-20(2[3-6])-\d{4}", codigo):
         return False
-    return hmac.new(semente, ("v:" + codigo).encode(), hashlib.sha256).digest()[0] % 16 == 0
+    return _verifica(semente, codigo)[0] % 16 == 0
 
 
-def codigo_gerado(rnd, prefixo=None, semente=None):
-    pref = prefixo or rnd.choice(list(TIPOS))
+def tema_de(semente, codigo):
+    return _verifica(semente, codigo)[1] % len(TEMAS)
+
+
+def codigo_gerado(rnd, semente, tema=None):
+    """Sorteia um codigo valido; se `tema` vier, so aceita codigo desse tema."""
+    idx = tema if tema is not None else rnd.randrange(len(TEMAS))
     while True:
+        pref = rnd.choice(TEMAS[idx]["tipos"])
         cod = f"{pref}-{rnd.randint(2023, 2026)}-{rnd.randint(100, 9999):04d}"
-        if semente is None or codigo_valido(semente, cod):
+        if codigo_valido(semente, cod) and tema_de(semente, cod) == idx:
             return cod
 
 
 def _preencher(rnd, modelo, extra=None):
     f1, f2 = rnd.sample(FILIAIS, 2)
+    if extra and extra.get("filial") == f2:
+        f2 = f1
     p1, p2, p3 = rnd.sample(PESSOAS, 3)
+    ano = rnd.randint(2024, 2026)
     valores = {
         "filial": f1, "filial2": f2, "pessoa": p1, "pessoa2": p2, "pessoa3": p3,
-        "fornecedor": rnd.choice(FORNECEDORES), "area": rnd.choice(AREAS), "sistema": rnd.choice(SISTEMAS),
-        "mes": rnd.choice(MESES), "empresa": EMPRESA,
-        "data": f"{rnd.randint(1, 28):02d}/{rnd.randint(1, 12):02d}/{rnd.randint(2024, 2026)}",
+        "area": rnd.choice(AREAS), "mes": rnd.choice(MESES), "empresa": EMPRESA,
+        "data": f"{rnd.randint(1, 28):02d}/{rnd.randint(1, 12):02d}/{ano}",
+        "periodo": f"{rnd.randint(1, 4)}º trimestre de {ano}",
         "valor": f"{rnd.randint(8, 480)}.{rnd.randint(0, 999):03d},00",
         "valor_km": f"{rnd.randint(2, 5)},{rnd.randint(10, 99)}",
         "pct": f"{rnd.randint(78, 99)},{rnd.randint(0, 9)}",
+        "pct2": rnd.randint(18, 41),
         "var": rnd.randint(1, 14), "sentido": rnd.choice(["acima", "abaixo"]),
         "qtd": rnd.randint(3, 60), "kml": f"{rnd.randint(2, 3)},{rnd.randint(10, 95)}",
     }
     valores.update(extra or {})
-    return modelo.format(**valores)
+    # {PRC-0412} e afins sao links: preserva
+    return re.sub(r"\{(\w+)\}", lambda m: str(valores.get(m.group(1), m.group(0))), modelo)
 
 
-def titulo_gerado(semente, codigo, tema=None):
+def filial_de(semente, codigo):
+    """Filial principal do documento: a do titulo e a que o texto mais cita."""
+    return FILIAIS[_verifica(semente, codigo)[2] % len(FILIAIS)]
+
+
+def titulo_gerado(semente, codigo):
     rnd = _rnd(semente, "t:" + codigo)
+    tema = TEMAS[tema_de(semente, codigo)]
     pref = codigo.split("-")[0]
-    return f"{TIPOS.get(pref, 'Documento')} — {tema or rnd.choice(SISTEMAS + FILIAIS)}"
+    qualificador = rnd.choice([f"filial {filial_de(semente, codigo)}", f"{rnd.randint(1, 4)}º trimestre",
+                               f"{rnd.choice(MESES)} de {codigo.split('-')[1]}", "consolidado"])
+    return f"{TIPOS[pref]} — {tema['nome']} ({qualificador})"
 
 
-def documento_gerado(semente, codigo, tema=None):
-    """Documento deterministico para `codigo`. Retorna titulo, area, corpo e links.
-
-    `tema` vem da busca: o documento passa a tratar do que o visitante procurou.
-    """
+def documento_gerado(semente, codigo):
+    """Documento deterministico para `codigo`: titulo e texto sempre do mesmo tema."""
     rnd = _rnd(semente, codigo)
+    idx = tema_de(semente, codigo)
+    tema = TEMAS[idx]
     pref = codigo.split("-")[0]
-    area = rnd.choice(AREAS)
-    titulo = titulo_gerado(semente, codigo, tema)
-    frases = FRASES[pref][:]
+    frases = tema["frases"][:]
     rnd.shuffle(frases)
-    corpo = [_preencher(rnd, m) for m in frases[: rnd.randint(3, len(frases))]]
-    if tema:
-        corpo.insert(0, f"Este documento consolida as informações sobre {tema} mantidas pela área de {area}.")
-    # cenoura: quase sempre ha uma pista apontando para o proximo documento
-    if rnd.random() < 0.8:
-        prox = codigo_gerado(rnd, rnd.choice(["MUD", "ATA", "MEM", "PRC"]), semente)
-        corpo.append(_preencher(rnd, rnd.choice(PISTAS), {"prox": "{" + prox + "}"}))
-    relacionados = [codigo_gerado(rnd, semente=semente) for _ in range(rnd.randint(3, 6))]
-    return {"titulo": titulo, "area": area, "corpo": corpo, "relacionados": relacionados}
+    filial = {"filial": filial_de(semente, codigo)}
+    corpo = [_preencher(rnd, MOLDURA[pref][0])]
+    corpo += [_preencher(rnd, m, filial) for m in frases[: rnd.randint(2, len(frases))]]
+    corpo.append(_preencher(rnd, MOLDURA[pref][1]))
+    titulo = titulo_gerado(semente, codigo)
+    if "(filial " in titulo:
+        corpo.insert(1, f"Escopo: filial {filial['filial']}.")
+    if rnd.random() < CHANCE_PISTA:
+        prox = codigo_gerado(rnd, semente, idx)
+        corpo.append(rnd.choice(PISTAS).replace("{prox}", "{" + prox + "}"))
+    # relacionados: metade do mesmo tema, metade de outros
+    relacionados = [codigo_gerado(rnd, semente, idx if i % 2 == 0 else None)
+                    for i in range(rnd.randint(3, 5))]
+    return {"titulo": titulo, "area": rnd.choice(AREAS),
+            "corpo": corpo, "relacionados": relacionados}
 
 
-def busca(semente, consulta, ancs, n=6):
-    """Resultados para `consulta`: ancoras que batem + documentos gerados sobre o tema."""
-    termos = [t for t in re.findall(r"\w+", consulta.lower()) if len(t) > 2]
+def busca(semente, consulta, ancs):
+    """Resultados honestos: ancoras e temas cujo vocabulario contem os termos.
+
+    Termo fora do vocabulario devolve lista vazia.
+    """
+    termos = [t for t in re.findall(r"\w+", normalizar(consulta)) if len(t) > 2]
+    if not termos:
+        return []
     achados = []
     for cod, d in ancs.items():
-        texto = (d["titulo"] + " " + " ".join(d["corpo"])).lower()
-        if termos and any(t in texto for t in termos):
-            achados.append((cod, d["titulo"]))
-    rnd = _rnd(semente, "q:" + consulta.lower())
-    tema = consulta.strip()[:60] or "documentos da área"
-    while len(achados) < n:
-        cod = codigo_gerado(rnd, semente=semente)
-        achados.append((cod, titulo_gerado(semente, cod, tema)))
-    return achados, tema
+        texto = normalizar(d["titulo"] + " " + " ".join(d["corpo"]))
+        if all(t in texto for t in termos):
+            achados.append(cod)
+    temas = [i for i, t in enumerate(TEMAS)
+             if all(any(p.startswith(termo) or termo.startswith(p) for p in t["palavras"]) or termo in normalizar(t["nome"])
+                    for termo in termos)]
+    rnd = _rnd(semente, "q:" + " ".join(termos))
+    for idx in temas:
+        for _ in range(rnd.randint(1, 4)):
+            achados.append(codigo_gerado(rnd, semente, idx))
+    return list(dict.fromkeys(achados))

@@ -170,7 +170,7 @@ def registrar(evento, ip, **campos):
 
 ANCORAS = acervo.ancoras(TOKENS)
 
-# Estado por visitante (IP): paginas vistas, inicio, temas de busca por documento.
+# Estado por visitante (IP): paginas vistas e inicio da visita.
 _estado = OrderedDict()
 _estado_lock = threading.Lock()
 MAX_VISITANTES = 10000
@@ -180,7 +180,7 @@ def estado(ip):
     with _estado_lock:
         e = _estado.get(ip)
         if e is None:
-            e = {"paginas": 0, "inicio": time.time(), "temas": {}}
+            e = {"paginas": 0, "inicio": time.time()}
             _estado[ip] = e
             if len(_estado) > MAX_VISITANTES:
                 _estado.popitem(last=False)
@@ -217,7 +217,7 @@ def _linkar(texto, ip):
 def titulo_doc(cod, ip):
     if cod in ANCORAS:
         return ANCORAS[cod]["titulo"]
-    return acervo.titulo_gerado(SEED, cod, estado(ip)["temas"].get(cod))
+    return acervo.titulo_gerado(SEED, cod)
 
 
 def doc(cod, ip):
@@ -226,7 +226,7 @@ def doc(cod, ip):
         d.setdefault("relacionados", [c for c in ANCORAS if c != cod][:3])
         return d
     if acervo.codigo_valido(SEED, cod):
-        return acervo.documento_gerado(SEED, cod, estado(ip)["temas"].get(cod))
+        return acervo.documento_gerado(SEED, cod)
     return None
 
 
@@ -245,7 +245,7 @@ def pagina_indice(ip):
     itens = "".join(f'<li><a href="/arquivo/doc/{c}">{c} — {html.escape(d["titulo"])}</a> '
                     f'<span class="meta">({html.escape(d["area"])})</span></li>' for c, d in ANCORAS.items())
     rnd = random.Random(hmac.new(SEED, b"indice", hashlib.sha256).digest())
-    recentes = [acervo.codigo_gerado(rnd, semente=SEED) for _ in range(12)]
+    recentes = [acervo.codigo_gerado(rnd, SEED) for _ in range(12)]
     rec = "".join(f'<li><a href="/arquivo/doc/{c}">{c} — {html.escape(titulo_doc(c, ip))}</a></li>' for c in recentes)
     return moldura("Arquivo de documentos", (
         "<h1>Arquivo de documentos</h1>"
@@ -256,16 +256,19 @@ def pagina_indice(ip):
 
 
 def pagina_busca(q, ip):
-    resultados, tema = acervo.busca(SEED, q, ANCORAS)
-    temas = estado(ip)["temas"]
-    for cod, _ in resultados:
-        if cod not in ANCORAS:
-            temas.setdefault(cod, tema)
-    itens = "".join(f'<li><a href="/arquivo/doc/{c}">{c} — {html.escape(titulo_doc(c, ip))}</a></li>'
-                    for c, _ in resultados)
+    resultados = acervo.busca(SEED, q, ANCORAS)
+    if resultados:
+        n = len(resultados)
+        lista = (f"<p class=\"meta\">{n} {'resultado' if n == 1 else 'resultados'}</p><ul>"
+                 + "".join(f'<li><a href="/arquivo/doc/{c}">{c} — {html.escape(titulo_doc(c, ip))}</a></li>'
+                           for c in resultados) + "</ul>")
+    elif q.strip():
+        lista = "<p>Nenhum documento encontrado. Tente outros termos.</p>"
+    else:
+        lista = ""
     return moldura("Busca", (
         f'<h1>Busca</h1><form action="/arquivo/busca"><input name="q" size="40" value="{html.escape(q)}"> '
-        f"<button>Buscar</button></form><p class=\"meta\">{len(resultados)} resultados</p><ul>{itens}</ul>"
+        f"<button>Buscar</button></form>{lista}"
     ))
 
 
