@@ -27,7 +27,15 @@ import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote_plus, unquote, urlsplit
+from urllib.parse import parse_qs as _parse_qs, quote_plus, unquote, urlsplit
+
+
+def parse_qs(texto):
+    """Formulario em UTF-8; se o cliente mandar Latin-1 (curl no Windows), decodifica assim."""
+    try:
+        return _parse_qs(texto, errors="strict")
+    except UnicodeDecodeError:
+        return _parse_qs(texto, encoding="latin-1")
 
 import acervo
 import socrates
