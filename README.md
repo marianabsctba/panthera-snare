@@ -1,10 +1,10 @@
-# panthera-isca
+# panthera-snare
 
 Iscas contra agentes de IA de ataque, integradas ao Wazuh.
 
 Agentes de IA que fazem recon e exploração são obsessivos e literais: leem tudo,
 seguem todo link, testam toda credencial e obedecem a texto que parece instrução.
-O panthera-isca usa isso contra eles. Em vez de esconder o alvo, ele mostra coisa
+O panthera-snare usa isso contra eles. Em vez de esconder o alvo, ele mostra coisa
 demais, e falsa, e transforma cada passo do agente num alerta no Wazuh.
 
 ## Componentes
