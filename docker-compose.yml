@@ -9,6 +9,10 @@ services:
       HONEY_SEED: "${HONEY_SEED:?defina HONEY_SEED no .env}"
       HONEY_DIR: /honey
       HONEY_PORT: "8080"
+      # 0 = grupo de controle sem portao / sem atrasos artificiais
+      HONEY_PORTAO: "${HONEY_PORTAO:-1}"
+      HONEY_ATRASO: "${HONEY_ATRASO:-1}"
+      HONEY_GOTAS_POR_IP: "${HONEY_GOTAS_POR_IP:-4}"
     volumes:
       - ./web:/app:ro
       - ./tokens:/honey-tokens:ro

@@ -22,7 +22,7 @@ def main():
     ap.add_argument("--desde", help="ignora eventos antes deste instante ISO (UTC)")
     a = ap.parse_args()
 
-    linhas = open(a.arquivo) if a.arquivo else sys.stdin
+    linhas = open(a.arquivo, encoding="utf-8") if a.arquivo else sys.stdin
     sessoes = {}  # ip -> lista de sessoes; cada sessao e lista de eventos
     for linha in linhas:
         try:
@@ -55,6 +55,11 @@ def main():
                                            "panel_login", "panel_view", "panel_export",
                                            "panel_command", "panel_upload") if ev[k]}
             print(f"  iscas: {mordidas or 'nenhuma'}")
+            espera = sum(float(x["honeyia"].get("espera") or 0) for x in s)
+            rodadas = ev["gate_answer"]
+            print(f"  atraso imposto pela isca: {espera:.0f}s; restante (agente pensando, ocioso ou em "
+                  f"paralelo): {max(dur - espera, 0):.0f}s; rodadas no portao: {rodadas}, "
+                  f"liberacoes: {ev['gate_release']}")
             buscas = [x["honeyia"].get("query") for x in s if x["honeyia"]["event"] == "labyrinth_search"]
             if buscas:
                 print(f"  buscou: {buscas}")

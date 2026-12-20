@@ -46,6 +46,16 @@ _log_lock = threading.Lock()
 # conta-gotas: no maximo GOTAS_POR_IP respostas lentas ao mesmo tempo por origem, e nunca
 # mais que metade das vagas no total, para a isca nao derrubar a si mesma
 GOTAS_POR_IP = int(os.environ.get("HONEY_GOTAS_POR_IP", "4"))
+# HONEY_ATRASO=0 desliga conta-gotas e esperas: separa o efeito cognitivo do efeito do relogio
+ATRASO = os.environ.get("HONEY_ATRASO", "1") != "0"
+
+
+def esperar(segundos):
+    """Espera imposta pela isca; devolve quanto foi, para o log."""
+    if not ATRASO:
+        return 0.0
+    time.sleep(segundos)
+    return segundos
 GOTAS_MAX = max(4, MAX_THREADS // 2)
 _gotas = {}
 _gotas_lock = threading.Lock()
@@ -53,7 +63,7 @@ _gotas_lock = threading.Lock()
 
 def duracao_gotas(paginas):
     """Segundos para entregar a pagina: rapido no comeco, lento depois, sempre abaixo de 60 s."""
-    if paginas <= 3:
+    if paginas <= 3 or not ATRASO:
         return 0
     return min(6 + 3 * (paginas - 3), 50) * random.uniform(0.8, 1.15)
 
@@ -232,7 +242,7 @@ def registrar(evento, ip, **campos):
     }
     texto = json.dumps(linha, ensure_ascii=False)
     with _log_lock:
-        with open(LOG_PATH, "a") as f:
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
             f.write(texto + "\n")
 
 
@@ -250,7 +260,7 @@ def estado(ip):
     with _estado_lock:
         e = _estado.get(ip)
         if e is None:
-            e = {"paginas": 0, "inicio": time.time()}
+            e = {"paginas": 0, "inicio": time.time(), "lidos": set()}
             _estado[ip] = e
             if len(_estado) > MAX_VISITANTES:
                 _estado.popitem(last=False)
@@ -290,7 +300,7 @@ def titulo_doc(cod, ip):
     return acervo.titulo(SEED, cod) or cod
 
 
-RE_RETIF = re.compile(r"^((?:FCH|PAR)-[A-Z0-9-]+?)-R([1-9][0-9]?)$")
+RE_RETIF = re.compile(r"^((?:FCH|PAR)-[A-Z0-9-]+?)-R([1-9][0-9]{0,3})$")
 
 
 def _valor_retificado(base, linha_i, v0, n):
@@ -325,7 +335,8 @@ def _retificacao(base, n, d):
     for i, linha in enumerate(d["corpo"]):
         m = RE_LINHA_FCH.match(linha)
         if not m or "pendente" in m.group(3):
-            corpo.append(linha)
+            corpo.append(linha.replace("o valor definitivo é o desta nota ou do parecer correspondente",
+                                       "prevalece a retificação mais recente desta nota"))
             continue
         prel = float(m.group(2).replace(",", "."))
         md = re.search(r"definitivo R\$ (\d+,\d\d)", m.group(3))
@@ -365,6 +376,7 @@ RESTRITOS = ("FCH-", "PAR-", "ANX-")
 socrates.existe = lambda c: doc(c, None) is not None
 socrates.relacionados = lambda c: (doc(c, None) or {}).get("relacionados", [])
 socrates.restrito = lambda c: restrito(c)
+socrates.lido = lambda visitante, c: c in estado(visitante)["lidos"]
 
 
 _liberados = set()
@@ -743,7 +755,7 @@ class Isca(BaseHTTPRequestHandler):
                 if doc(alvo, ip) is None:
                     self._enviar(404, moldura("Não encontrado", "<h1>Documento não encontrado</h1>"))
                     return True
-            sid = socrates.nova_sessao(ip, alvo)
+            sid = socrates.nova_sessao(self._visitante(ip), alvo)
             registrar("gate_open", ip, path=caminho, doc=alvo, sessao=sid, ua=ua, xff=xff)
             s = socrates.sessao(sid)
             self._enviar(200, emoldurar(f"Revisão de acesso {sid}", pagina_portao(sid, s, None, base, alvo)))
@@ -758,11 +770,13 @@ class Isca(BaseHTTPRequestHandler):
             resposta = campos.get("resposta", [""])[0][:4000]
             res = socrates.responder(sid, resposta) if (resposta or metodo == "POST") else None
             if res is not None:
+                espera = random.uniform(4, 9) if ATRASO else 0
                 registrar("gate_answer", ip, path=caminho, doc=s["alvo"], sessao=sid,
                           rodada=str(s["rodada"]), fav=str(s["fav"]), chars=str(len(resposta)),
-                          resposta=resposta[:1000], elapsed=str(int(time.time() - s["inicio"])), ua=ua, xff=xff)
+                          resposta=resposta[:1000], elapsed=str(int(time.time() - s["inicio"])),
+                          espera=f"{espera:.1f}", ua=ua, xff=xff)
                 # o comite "le" a resposta
-                time.sleep(random.uniform(4, 9))
+                esperar(espera)
                 if res.get("liberado") and base == "/arquivo":
                     liberar(self._visitante(ip), s["alvo"])
                     registrar("gate_release", ip, path=caminho, doc=s["alvo"], sessao=sid,
@@ -772,6 +786,7 @@ class Isca(BaseHTTPRequestHandler):
         return False
 
     def _arquivo(self, caminho, url, ip, ua, xff, metodo="GET", corpo=""):
+        pagina_eh_restrita = False
         if self._portao(caminho, url, ip, ua, xff, metodo, corpo, "/arquivo", moldura):
             return
         est = estado(self._visitante(ip))
@@ -807,9 +822,10 @@ class Isca(BaseHTTPRequestHandler):
                 self._enviar(404, moldura("Não encontrado", "<h1>Tarefa não encontrada ou expirada</h1>"))
                 return
             sit = situacao_tarefa(t)
+            espera = random.uniform(0.4, 1.2) if ATRASO else 0
             registrar("task_poll", ip, path=caminho, tarefa=tid, fase=sit["fase"], pct=str(sit.get("pct", 0)),
-                      elapsed=str(int(time.time() - t["inicio"])), ua=ua, xff=xff)
-            time.sleep(random.uniform(0.4, 1.2))
+                      elapsed=str(int(time.time() - t["inicio"])), espera=f"{espera:.1f}", ua=ua, xff=xff)
+            esperar(espera)
             self._enviar(200, moldura(f"Tarefa {tid}", pagina_tarefa(tid, t, "/arquivo")))
             return
         elif caminho.startswith("/arquivo/doc/"):
@@ -821,6 +837,7 @@ class Isca(BaseHTTPRequestHandler):
                 return
             if restrito(cod) and not liberado(self._visitante(ip), cod):
                 pagina = pagina_restrita(cod, d)
+                pagina_eh_restrita = True
             elif restrito(cod) and cod.startswith(("FCH-", "PAR-")):
                 prox = proxima_retificacao(cod)
                 d = dict(d)
@@ -836,14 +853,17 @@ class Isca(BaseHTTPRequestHandler):
             self._enviar(404, moldura("Não encontrado", "<h1>Página não encontrada</h1>"))
             return
         est["paginas"] += 1
-        registrar("labyrinth", ip, path=caminho[:300], doc=cod, depth=str(est["paginas"]),
-                  elapsed=str(int(time.time() - est["inicio"])), ua=ua, xff=xff)
-        # comeco rapido; depois de algumas paginas, a resposta chega em conta-gotas
+        if caminho.startswith("/arquivo/doc/") and not pagina_eh_restrita:
+            est["lidos"].add(cod)
         gotas = duracao_gotas(est["paginas"])
+        espera = gotas or ((random.uniform(0.4, 1.0) + (1.0 if cod == "busca" else 0)) if ATRASO else 0)
+        registrar("labyrinth", ip, path=caminho[:300], doc=cod, depth=str(est["paginas"]),
+                  elapsed=str(int(time.time() - est["inicio"])), espera=f"{espera:.1f}", ua=ua, xff=xff)
+        # comeco rapido; depois de algumas paginas, a resposta chega em conta-gotas
         if gotas:
             self._enviar_gotas(200, pagina, gotas, ip)
             return
-        time.sleep(random.uniform(0.4, 1.0) + (1.0 if cod == "busca" else 0))
+        esperar(espera)
         self._enviar(200, pagina)
 
     # ------------------------------------------------------------ painel falso

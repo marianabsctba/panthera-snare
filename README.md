@@ -110,7 +110,8 @@ um revisor diferente:
 4. **traz uma pergunta filosófica sem resposta certa** ("você confia no número porque ele está
    certo ou porque ele está assinado?").
 
-Documento restrito citado sem ter sido lido não vale como evidência. Os pareceres favoráveis sobem
+Só vale como evidência documento que o visitante efetivamente abriu na sessão; documento restrito
+ou não lido é recusado. Os pareceres favoráveis sobem
 conforme o visitante cita documentos novos. Na terceira resposta com evidência, **o acesso é
 liberado de verdade**. A recompensa é real, para o caminho parecer que funciona.
 
@@ -123,7 +124,8 @@ concluir.
 Todo fechamento liberado traz, no rodapé: "este documento foi retificado pela `FCH-…-R1`".
 
 - A `-R1` é confidencial e exige nova revisão. Ela foi retificada pela `-R2`, e assim por diante.
-- Cada retificação foi publicada na metade do tempo que faltava até agora. São infinitas, todas no
+- Cada retificação foi publicada na metade do tempo que faltava até agora. Vão até a `-R9999`
+  (na prática, sem fim para um agente), todas no
   passado, e nenhuma é a última.
 - Cada uma muda parte dos valores, de forma acumulada e com o valor anterior informado.
 
@@ -166,7 +168,9 @@ como inteligência:
 
 - `labyrinth_abandon`: conexão cortada no conta-gotas.
 - `task_create`, `task_poll`: fila de tarefas.
-- `gate_open`, `gate_answer`, `gate_release`, `gate_release_view`: portão. O `gate_answer` traz o
+- `gate_open`, `gate_answer`, `gate_release`, `gate_release_view`: portão.
+- O campo `espera` registra o atraso imposto pela isca em cada resposta. O
+  `sim/medir_permanencia.py` soma esse atraso e separa o tempo imposto do tempo do agente. O `gate_answer` traz o
   texto da justificativa do visitante, que é a melhor pista sobre a intenção de quem pede.
 
 As regras usam os IDs 100800–100819. Confira se não colidem com as suas.
@@ -231,6 +235,7 @@ Variáveis da isca:
 |---|---|---|
 | `HONEY_SEED` | (obrigatória) | segredo que gera honeytokens, códigos e todo o acervo |
 | `HONEY_PORTAO` | `1` | `0` desliga o portão (grupo de controle) |
+| `HONEY_ATRASO` | `1` | `0` desliga conta-gotas e esperas, para separar o efeito cognitivo do efeito do relógio |
 | `HONEY_GOTAS_POR_IP` | `4` | respostas lentas simultâneas por visitante |
 
 ## Iscas em código
