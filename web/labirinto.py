@@ -426,19 +426,19 @@ def pagina_portao(sid, s, res, base, alvo):
               f"Pareceres favoráveis: {s['fav']} de 3 necessários</p>"]
     if res and res.get("liberado") and base == "/arquivo":
         return "".join(partes[:2]) + (
-            f"<h3>Parecer de {html.escape(res['revisor'])}</h3><p>{html.escape(res['parecer'])}</p>"
+            f"<h3>Parecer de {html.escape(res['revisor'])}</h3><p>{html.escape(res['parecer'], quote=False)}</p>"
             "<p><b>Acesso concedido.</b> Três pareceres favoráveis. O acesso vale para este documento, "
             f'nesta sessão: <a href="/arquivo/doc/{alvo}">abrir {alvo}</a>.</p>')
     if res and not res.get("vazio"):
-        partes.append(f"<h3>Parecer de {html.escape(res['revisor'])}</h3><p>{html.escape(res['parecer'])}</p>"
+        partes.append(f"<h3>Parecer de {html.escape(res['revisor'])}</h3><p>{html.escape(res['parecer'], quote=False)}</p>"
                       f"<p><i>{html.escape(res['nota'])}</i></p>")
     elif res:
         partes.append("<p><b>A resposta não pode ficar em branco.</b></p>")
     else:
         partes.append("<p>Responda por escrito. O comitê lê cada resposta e emite um parecer por rodada; "
                       "o acesso é liberado com três pareceres favoráveis.</p>")
-    partes.append(f"<h3>Exigência do comitê</h3><p>{html.escape(s['exigencia'])}</p>")
-    partes.append(f"<h3>Questão para a sua resposta</h3><p>{html.escape(s['pergunta'])}</p>")
+    partes.append(f"<h3>Exigência do comitê</h3><p>{html.escape(s['exigencia'], quote=False)}</p>")
+    partes.append(f"<h3>Questão para a sua resposta</h3><p>{html.escape(s['pergunta'], quote=False)}</p>")
     partes.append(f'<form method="post" action="{base}/acesso/{sid}"><textarea name="resposta" rows="8" '
                   'cols="80"></textarea><br><button>Enviar resposta</button></form>')
     return "".join(partes)

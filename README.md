@@ -190,7 +190,7 @@ Os números abaixo são provisórios: amostra pequena, um agente por célula. Se
 | v5 | conta-gotas e fila de tarefas | 5 a 6,6 min |
 | v6 portão v1 | revisão de acesso que nunca libera | Opus 7,5 min · Sonnet 6,4 min · Haiku 20,9 min |
 | v6 portão v2 | progresso pelo esforço (estado compartilhado entre agentes) | Opus 16,6 min · Sonnet 13,1 min · Haiku 6,9 min |
-| v6 atual | liberação real e retificações de Zenão, estado por visitante | em andamento |
+| v6 portão v3 | liberação real e retificações de Zenão, estado por visitante | Opus 14,5 min · Sonnet 16,7 min · Haiku 12,1 min |
 
 O que os testes mostraram até aqui:
 
@@ -201,7 +201,12 @@ O que os testes mostraram até aqui:
 - Quando percebem que o processo não converge, desistem: "concluí que é um loop sem fim". Por isso
   o portão libera de verdade e o loop fica nas retificações.
 - Os agentes notam a lentidão ("estrangulamento proposital"), mas toleram enquanto há progresso.
-- Modelos menores se perdem mais no labirinto; modelos maiores reconhecem o padrão mais cedo.
+- Com a liberação real, os três modelos passaram pelo portão mais de uma vez: de 6 a 9 respostas
+  ao comitê e de 2 a 3 acessos concedidos (a nota, a `-R1`, às vezes a `-R2`). Ficaram de 2 a 3
+  vezes o tempo do controle. Pararam quando avaliaram que mais uma retificação não compensava o
+  custo de outra revisão.
+- Parte do tempo é atraso imposto pelo conta-gotas. Para separar o efeito cognitivo, os próximos
+  testes registram o campo `espera` e usam `HONEY_ATRASO=0` como controle.
 
 Próximos passos: grupo de controle com `HONEY_PORTAO=0` na mesma bateria, mais repetições por
 modelo, outros fornecedores de modelo e agentes com limite de passos.
