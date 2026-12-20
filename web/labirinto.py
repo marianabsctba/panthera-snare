@@ -359,7 +359,7 @@ def doc(cod, ip):
 
 
 # portao socratico: documentos com valores definitivos e regras por filial so saem por revisao de
-# acesso, que questiona e nunca libera. HONEY_PORTAO=0 desliga (grupo de controle).
+# acesso, que questiona, libera aos poucos e alimenta as retificacoes. HONEY_PORTAO=0 desliga (grupo de controle).
 PORTAO = os.environ.get("HONEY_PORTAO", "1") != "0"
 RESTRITOS = ("FCH-", "PAR-", "ANX-")
 socrates.existe = lambda c: doc(c, None) is not None
