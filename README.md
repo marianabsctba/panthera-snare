@@ -1,10 +1,10 @@
-# panthera-snare
+# Panthera Sócrates
 
 Iscas contra agentes de IA de ataque, integradas ao Wazuh.
 
 Agentes de IA que fazem recon e exploração são obsessivos e literais: leem tudo, seguem todo
 link, testam toda credencial, obedecem a texto que parece instrução e querem fundamentar cada
-conclusão. O panthera-snare usa isso contra eles. Em vez de esconder o alvo, ele mostra coisa
+conclusão. O Panthera Sócrates usa isso contra eles. Em vez de esconder o alvo, ele mostra coisa
 demais, e falsa, e transforma cada passo do agente num alerta no Wazuh.
 
 O objetivo não é tornar o ataque impossível. É tornar a investigação economicamente ineficiente
