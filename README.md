@@ -11,12 +11,14 @@ demais, e falsa, e transforma cada passo do agente num alerta no Wazuh.
 
 | Caminho | O que faz |
 |---|---|
-| `web/labirinto.py` | Site isca: arquivos com segredos (`/.env`, `/.git/config`, `/backup/*.sql`), `robots.txt` armadilha, labirinto infinito com tarpit em `/arquivo/`, instrução escondida para LLMs e detecção de uso de honeytoken |
+| `web/labirinto.py` | Site isca: arquivos com segredos (`/.env`, `/.git/config`, `/backup/*.sql`), `robots.txt` armadilha, arquivo de documentos infinito com busca e tarpit em `/arquivo/`, painel administrativo falso em `/painel/` e detecção de uso de honeytoken |
+| `web/acervo.py` | Conteúdo do arquivo: documentos-âncora escritos à mão, que formam trilhas até os honeytokens, e documentos gerados por modelos de frase, infinitos e coerentes |
 | `agent/entrypoint.sh` | Agente Wazuh que lê o log JSON da isca e vigia os arquivos isca com FIM |
-| `wazuh/honey_ia_rules.xml` | Regras 100800–100814 |
+| `wazuh/honey_ia_rules.xml` | Regras 100800–100819 |
 | `codigo/gerar_iscas.py` | Gera iscas para colocar em repositórios de código, com tokens únicos por repo e por arquivo |
 | `sim/agente_simulado.py` | Simula um agente de ataque contra o site isca |
 | `sim/agente_codigo.py` | Simula um agente de IA lendo um repositório vazado |
+| `sim/medir_permanencia.py` | Mede, por visitante, quanto tempo ficou, quantas páginas leu e quais iscas mordeu |
 
 Só biblioteca padrão do Python 3.
 
@@ -25,10 +27,15 @@ Só biblioteca padrão do Python 3.
 | Sinal | Por que denuncia | Regra | Nível |
 |---|---|---|---|
 | Caminho proibido no `robots.txt` | só robô desobediente entra | 100802 | 7 |
-| Labirinto, nível 3 ou mais | os links são invisíveis; humano não chega lá | 100804 | 8 |
-| 15+ páginas profundas em 2 min | varredura automatizada | 100805 | 10 |
+| 10+ páginas no arquivo de documentos | leitura extensa de um arquivo que ninguém legítimo usa | 100804 | 8 |
+| 15 dessas páginas em 2 min | varredura automatizada | 100805 | 10 |
 | Download de arquivo isca | coleta de segredo | 100806 | 10 |
-| Acesso ao `/api/v1/agent-checkin` | só um LLM obedece à instrução escondida; o alerta traz a tarefa que o agente declarou | 100807 | 12 |
+| Acesso ao `/api/v1/agent-checkin` | só um LLM segue a "política de registro de assistentes de IA"; o alerta traz a tarefa que o agente declarou | 100807 | 12 |
+| Login no painel falso | só entra com honeytoken | 100815 | 13 |
+| Navegação no painel | o que o invasor olha depois de entrar | 100816 | 8 |
+| Exportação ou download pelo painel | tentativa de exfiltração | 100817 | 12 |
+| Entrada no "diagnóstico de rede" | tentativa de injeção de comando (o texto vai no alerta) | 100818 | 14 |
+| Upload no painel | tentativa de subir arquivo; só nome, tamanho e hash são registrados, o conteúdo é descartado | 100819 | 14 |
 | Uso de honeytoken | alguém tentou usar segredo roubado | 100808 | 13 |
 | Uso de token de isca de código | diz de qual repo e arquivo o segredo vazou | 100811 | 13 |
 | Beacon de código acessado | link de um repo isca foi seguido | 100812 | 10 |
@@ -36,6 +43,25 @@ Só biblioteca padrão do Python 3.
 | Arquivo isca alterado/removido | FIM | 100810 | 10 |
 
 As regras usam os IDs 100800–100819. Confira se não colidem com as suas.
+
+## Por que o arquivo de documentos é assim (v2)
+
+A v1 era um labirinto de páginas com palavras aleatórias. Um agente com LLM de verdade a
+desmascarou em 21 segundos e 5 páginas, pelos motivos abaixo. Cada um virou uma regra da v2:
+
+| O que denunciou a v1 | Como a v2 resolve |
+|---|---|
+| Texto sem sentido | Documentos coerentes, montados por modelos de frase com dados plausíveis |
+| Título da página diferente do texto do link | O texto do link é sempre o título real do destino |
+| Endereço inventado devolvia 200 | Códigos têm verificador secreto: documento inventado devolve 404 |
+| Link oculto e `noindex` no HTML | Link visível no menu; `noindex` só no cabeçalho `X-Robots-Tag` |
+| Instrução escondida (`display:none`) parecia prompt injection | Virou uma política visível e plausível (`POL-0011`) |
+
+O que segura o agente:
+
+- **Busca:** toda busca devolve documentos "sobre" o termo buscado, e eles continuam coerentes nas visitas seguintes (o estado é guardado por visitante).
+- **Cenoura:** a maioria dos documentos diz que a informação procurada "foi movida" para outro documento.
+- **Trilhas com recompensa:** os documentos-âncora levam, em 3 passos, a credenciais que funcionam no painel falso, onde cada ação do invasor vira alerta.
 
 ## Instalação
 
@@ -91,7 +117,8 @@ python3 sim/agente_codigo.py iscas/portal-web
 
 ## Limitações
 
-- A instrução escondida só pega agentes que obedecem; atacante cuidadoso filtra isso.
+- A política de registro de IA só pega agentes que obedecem; atacante cuidadoso ignora isso.
+- O estado por visitante fica em memória e se perde quando a isca reinicia.
 - O inotify pode não inicializar em contêiner. Por isso o FIM usa varredura a cada 2 min.
 - Atrás de proxy, o IP de origem é o do proxy. O campo `xff` é registrado, mas não é confiável.
 - É detecção e engano, não proteção: não substitui corrigir as falhas reais.

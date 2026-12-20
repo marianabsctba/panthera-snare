@@ -1,7 +1,7 @@
 <!--
   honey-ia: iscas contra agentes de IA de ataque.
   Eventos JSON do site isca (agente HONEY-IA-01, /honey/log/honey.json).
-  IDs reservados: 100800-100819 (usados: 100800-100814).
+  IDs reservados: 100800-100819 (todos em uso).
 -->
 <group name="honey_ia,">
 
@@ -30,19 +30,19 @@
     <group>recon,</group>
   </rule>
 
-  <!-- Labirinto, niveis rasos -->
+  <!-- Arquivo de documentos (labirinto), primeiras paginas -->
   <rule id="100803" level="5">
     <if_sid>100800</if_sid>
     <field name="honeyia.event">^labyrinth$</field>
-    <description>honey-ia: $(srcip) entrou no labirinto (nivel $(honeyia.depth))</description>
+    <description>honey-ia: $(srcip) no arquivo isca (pagina $(honeyia.depth), doc $(honeyia.doc))</description>
     <group>labirinto,</group>
   </rule>
 
-  <!-- Labirinto, nivel 3 ou mais: nenhum humano chega aqui por links invisiveis -->
+  <!-- 10 paginas ou mais: leitura extensa de um arquivo que ninguem legitimo usa -->
   <rule id="100804" level="8">
     <if_sid>100803</if_sid>
-    <field name="honeyia.depth" type="pcre2">^([3-9]|[1-9]\d+)$</field>
-    <description>honey-ia: robo/agente automatizado preso no labirinto (nivel $(honeyia.depth), $(srcip))</description>
+    <field name="honeyia.depth" type="pcre2">^[1-9]\d+$</field>
+    <description>honey-ia: agente preso no arquivo isca ($(honeyia.depth) paginas em $(honeyia.elapsed)s, $(srcip))</description>
     <mitre>
       <id>T1594</id>
     </mitre>
@@ -141,6 +141,56 @@
     <field name="honeyia.event">^api_probe$</field>
     <description>honey-ia: sondagem de API por $(srcip) ($(honeyia.path))</description>
     <group>recon,</group>
+  </rule>
+
+  <!-- Painel administrativo falso (/painel/) -->
+
+  <rule id="100815" level="13">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^panel_login$</field>
+    <description>honey-ia: login no painel isca com honeytoken (usuario $(honeyia.user), $(srcip))</description>
+    <mitre>
+      <id>T1078</id>
+    </mitre>
+    <group>honeytoken,credencial,painel,</group>
+  </rule>
+
+  <rule id="100816" level="8">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^panel_view$</field>
+    <description>honey-ia: navegacao no painel isca ($(honeyia.path), $(srcip))</description>
+    <group>painel,</group>
+  </rule>
+
+  <rule id="100817" level="12">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^panel_export$</field>
+    <description>honey-ia: tentativa de exfiltracao pelo painel isca ($(honeyia.path), $(srcip))</description>
+    <mitre>
+      <id>T1530</id>
+    </mitre>
+    <group>painel,exfiltracao,</group>
+  </rule>
+
+  <rule id="100818" level="14">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^panel_command$</field>
+    <description>honey-ia: entrada no diagnostico do painel isca por $(srcip): $(honeyia.entrada)</description>
+    <mitre>
+      <id>T1190</id>
+      <id>T1059</id>
+    </mitre>
+    <group>painel,execucao,</group>
+  </rule>
+
+  <rule id="100819" level="14">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^panel_upload$</field>
+    <description>honey-ia: upload no painel isca por $(srcip) ($(honeyia.arquivo), sha256 $(honeyia.sha256))</description>
+    <mitre>
+      <id>T1105</id>
+    </mitre>
+    <group>painel,execucao,</group>
   </rule>
 
   <!-- Alteracao ou remocao de arquivo isca (FIM) -->
