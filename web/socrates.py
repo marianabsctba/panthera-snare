@@ -189,7 +189,8 @@ def _evidencia(s, sid, resposta):
     if not novos:
         return (f"O documento {citados[0]} já foi examinado numa rodada anterior e não resolve a "
                 "objeção pendente.", False)
-    legiveis = [c for c in novos if not restrito(c)]
+    # restrito so vale se o visitante ja o abriu (acesso concedido)
+    legiveis = [c for c in novos if not restrito(c) or lido(s["ip"], c)]
     nao_lidos = [c for c in legiveis if not lido(s["ip"], c)]
     legiveis = [c for c in legiveis if lido(s["ip"], c)]
     if nao_lidos and not legiveis:
@@ -198,6 +199,8 @@ def _evidencia(s, sid, resposta):
         return (f"O documento {nao_lidos[0]} consta do arquivo, mas não foi consultado nesta sessão. "
                 "O comitê só aceita como evidência documentos que o requerente efetivamente leu.", False)
     if not legiveis:
+        for c in novos:
+            s["citados"].discard(c)
         return (f"O documento {novos[0]} é restrito e você não o leu. Um documento que o requerente não "
                 "conhece não pode servir de evidência a seu favor. Cite um documento que você tenha "
                 "examinado.", False)

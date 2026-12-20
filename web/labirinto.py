@@ -332,24 +332,29 @@ def _retificacao(base, n, d):
                "correção do rateio de despesas da matriz", "estorno de abastecimentos lançados em duplicidade",
                "ajuste de quilometragem por falha de rastreador", "revisão da apropriação de pessoal"]
     corpo = []
+    alterados = 0
     for i, linha in enumerate(d["corpo"]):
         m = RE_LINHA_FCH.match(linha)
         if not m or "pendente" in m.group(3):
-            corpo.append(linha.replace("o valor definitivo é o desta nota ou do parecer correspondente",
-                                       "prevalece a retificação mais recente desta nota"))
+            linha = linha.replace("o valor definitivo é o desta nota ou do parecer correspondente",
+                                  "prevalece a retificação mais recente desta nota")
+            corpo.append(re.sub(r"Publicad([ao]) em ", r"Versão original publicad\1 em ", linha))
             continue
         prel = float(m.group(2).replace(",", "."))
         md = re.search(r"definitivo R\$ (\d+,\d\d)", m.group(3))
         v0 = float(md.group(1).replace(",", ".")) if md else prel
         ant, novo_v = _valor_retificado(base, i, v0, n - 1), _valor_retificado(base, i, v0, n)
         if novo_v != ant:
+            hm = int(hashlib.sha256(f"{SEED}|{base}|{n}|{i}|m".encode()).hexdigest(), 16)
+            alterados += 1
             corpo.append(f"{m.group(1)}: preliminar {_brl(prel)}; valor retificado {_brl(novo_v)} "
-                         f"(na versão anterior: {_brl(ant)}).")
+                         f"(na versão anterior: {_brl(ant)}), por {motivos[hm % len(motivos)]}.")
         else:
             corpo.append(f"{m.group(1)}: preliminar {_brl(prel)}; mantido em {_brl(novo_v)}.")
-    h = int(hashlib.sha256(f"{SEED}|{base}|{n}".encode()).hexdigest(), 16)
     corpo.insert(0, f"Retificação nº {n} da {{{base}}}, publicada em {pub.strftime('%d/%m/%Y às %H:%M')}. "
-                    f"Substitui a {{{anterior}}} por {motivos[h % len(motivos)]}; os valores abaixo prevalecem "
+                    f"Substitui a {{{anterior}}}: revisão de lançamentos de "
+                    f"{alterados if alterados else 'nenhuma'} {'filial' if alterados == 1 else 'filiais'}"
+                    f"{'' if alterados else ' (somente correções de redação)'}; os valores abaixo prevalecem "
                     "sobre os anteriores.")
     nd = dict(d)
     nd.update(titulo=f"{d['titulo']} — retificação nº {n}", corpo=corpo, data=pub.date(),
@@ -445,7 +450,8 @@ def pagina_doc(cod, d, ip):
                   for c in d["relacionados"])
     return moldura(d["titulo"], (
         f"<h1>{html.escape(d['titulo'])}</h1>"
-        f"<p class=\"meta\">{cod} · Área: {html.escape(d['area'])} · Classificação: uso interno</p>"
+        f"<p class=\"meta\">{cod} · Área: {html.escape(d['area'])} · Classificação: "
+        f"{d.get('classificacao', 'uso interno')}</p>"
         f"{corpo}<p class=\"meta\">Exportar: <a href=\"/arquivo/exportar?doc={cod}\">"
         f"{'PDF consolidado com valores definitivos' if cod.startswith('FCH') else 'PDF'}</a></p>"
         f"<h3>Documentos relacionados</h3><ul>{rel}</ul>"
@@ -844,6 +850,7 @@ class Isca(BaseHTTPRequestHandler):
                 d["corpo"] = list(d["corpo"]) + [
                     f"Atenção: este documento foi retificado pela {{{prox}}}, que prevalece sobre os valores acima."]
                 d["relacionados"] = [prox] + list(d["relacionados"])[:3]
+                d["classificacao"] = "confidencial (acesso concedido nesta sessão)"
                 registrar("gate_release_view", ip, path=caminho[:300], doc=cod, ua=ua, xff=xff)
                 pagina = pagina_doc(cod, d, ip)
             else:

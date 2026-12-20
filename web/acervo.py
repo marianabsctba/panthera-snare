@@ -925,8 +925,18 @@ def doc_rel(semente, tema, fil, ano, tri, v2):
             corpo.append(f"Apurado no critério vigente em {_data(periodo_fim(ano, tri))}, sem efeito retroativo.")
         crit_ant = estado_em(semente, "CTL", periodo_fim(pa, pt))[0]
         if crit_ant == crit:
+            # a variacao usa o valor vigente do trimestre anterior na data desta publicacao
             vp = round(custo_km(semente, fil, pa, pt, crit), 2)
-            corpo.append(f"Variação sobre o {pt}º tri/{pa}, no mesmo critério: "
+            fonte = "preliminar"
+            if pa >= 2021 and publicacao_fch(semente, tema, pa, pt) <= pub:
+                sit, fator, _m = ajuste(semente, tema, fil, pa, pt)
+                if sit == "ajustado":
+                    vp, fonte = round(vp * (1 + fator), 2), f"definitivo da {{{fch_cod(tema, pa, pt)}}}"
+                elif sit == "pendente" and publicacao_par(semente, tema, fil, pa, pt) <= pub:
+                    vp, fonte = round(vp * (1 + fator), 2), f"definitivo do {{{par_cod(tema, fil, pa, pt)}}}"
+                else:
+                    fonte = f"confirmado na {{{fch_cod(tema, pa, pt)}}}" if sit == "ok" else fonte
+            corpo.append(f"Variação sobre o {pt}º tri/{pa} (R$ {_brl(vp)}, valor {fonte}), no mesmo critério: "
                          f"{'+' if v >= vp else ''}{_brl((v / vp - 1) * 100, 1)}%.")
         else:
             corpo.append(f"Variação sobre o {pt}º tri/{pa}: não calculada, porque aquele trimestre foi apurado "
