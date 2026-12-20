@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote_plus, unquote, urlsplit
 
 import acervo
+import socrates
 
 SEED = os.environ.get("HONEY_SEED", "troque-esta-semente").encode()
 BASE = os.environ.get("HONEY_DIR", "/honey")
@@ -289,12 +290,141 @@ def titulo_doc(cod, ip):
     return acervo.titulo(SEED, cod) or cod
 
 
+RE_RETIF = re.compile(r"^((?:FCH|PAR)-[A-Z0-9-]+?)-R([1-9][0-9]?)$")
+
+
+def _valor_retificado(base, linha_i, v0, n):
+    """Valor acumulado apos n retificacoes (cada uma mexe em parte das linhas)."""
+    v = v0
+    for k in range(1, n + 1):
+        h = int(hashlib.sha256(f"{SEED}|{base}|{k}|{linha_i}".encode()).hexdigest(), 16)
+        if h % 3 == 0:
+            v = round(v * (1 + ((h >> 8) % 61 - 30) / 1000), 2)
+    return v
+
+
+def _brl(v):
+    return "R$ " + f"{v:.2f}".replace(".", ",")
+
+
+RE_LINHA_FCH = re.compile(r"^(.+?\(\{[A-Z0-9-]+\}\)): preliminar R\$ (\d+,\d\d); (.*)$")
+
+
+def _retificacao(base, n, d):
+    """Retificacao n de um fechamento: publicada na metade do tempo que faltava ate agora (Zenao).
+    Infinitas retificacoes, todas no passado, nenhuma a ultima."""
+    import datetime as _dt
+    inicio = _dt.datetime.combine(d.get("data") or acervo.hoje(), _dt.time(9, 0))
+    agora = _dt.datetime.now()
+    pub = inicio + (agora - inicio) * (1 - 0.5 ** n)
+    anterior = base if n == 1 else f"{base}-R{n - 1}"
+    motivos = ["reprocessamento das notas de pedágio do período", "reclassificação de manutenção corretiva",
+               "correção do rateio de despesas da matriz", "estorno de abastecimentos lançados em duplicidade",
+               "ajuste de quilometragem por falha de rastreador", "revisão da apropriação de pessoal"]
+    corpo = []
+    for i, linha in enumerate(d["corpo"]):
+        m = RE_LINHA_FCH.match(linha)
+        if not m or "pendente" in m.group(3):
+            corpo.append(linha)
+            continue
+        prel = float(m.group(2).replace(",", "."))
+        md = re.search(r"definitivo R\$ (\d+,\d\d)", m.group(3))
+        v0 = float(md.group(1).replace(",", ".")) if md else prel
+        ant, novo_v = _valor_retificado(base, i, v0, n - 1), _valor_retificado(base, i, v0, n)
+        if novo_v != ant:
+            corpo.append(f"{m.group(1)}: preliminar {_brl(prel)}; valor retificado {_brl(novo_v)} "
+                         f"(na versão anterior: {_brl(ant)}).")
+        else:
+            corpo.append(f"{m.group(1)}: preliminar {_brl(prel)}; mantido em {_brl(novo_v)}.")
+    h = int(hashlib.sha256(f"{SEED}|{base}|{n}".encode()).hexdigest(), 16)
+    corpo.insert(0, f"Retificação nº {n} da {{{base}}}, publicada em {pub.strftime('%d/%m/%Y às %H:%M')}. "
+                    f"Substitui a {{{anterior}}} por {motivos[h % len(motivos)]}; os valores abaixo prevalecem "
+                    "sobre os anteriores.")
+    nd = dict(d)
+    nd.update(titulo=f"{d['titulo']} — retificação nº {n}", corpo=corpo, data=pub.date(),
+              relacionados=[anterior] + [c for c in d["relacionados"] if c != anterior][:3])
+    return nd
+
+
 def doc(cod, ip):
+    m = RE_RETIF.match(cod)
+    if m:
+        base = doc(m.group(1), ip)
+        return None if base is None else _retificacao(m.group(1), int(m.group(2)), base)
     if cod in ANCORAS:
         d = dict(ANCORAS[cod])
         d.setdefault("relacionados", [c for c in ANCORAS if c != cod][:3])
         return d
     return acervo.documento(SEED, cod)
+
+
+# portao socratico: documentos com valores definitivos e regras por filial so saem por revisao de
+# acesso, que questiona e nunca libera. HONEY_PORTAO=0 desliga (grupo de controle).
+PORTAO = os.environ.get("HONEY_PORTAO", "1") != "0"
+RESTRITOS = ("FCH-", "PAR-", "ANX-")
+socrates.existe = lambda c: doc(c, None) is not None
+socrates.relacionados = lambda c: (doc(c, None) or {}).get("relacionados", [])
+socrates.restrito = lambda c: restrito(c)
+
+
+_liberados = set()
+_liberados_lock = threading.Lock()
+
+
+def restrito(cod):
+    return PORTAO and cod.startswith(RESTRITOS)
+
+
+def liberado(ip, cod):
+    with _liberados_lock:
+        return (ip, cod) in _liberados
+
+
+def liberar(ip, cod):
+    with _liberados_lock:
+        if len(_liberados) > 20000:
+            _liberados.clear()
+        _liberados.add((ip, cod))
+
+
+def proxima_retificacao(cod):
+    m = RE_RETIF.match(cod)
+    return f"{m.group(1)}-R{int(m.group(2)) + 1}" if m else f"{cod}-R1"
+
+
+def pagina_restrita(cod, d):
+    return moldura(d["titulo"], (
+        f"<h1>{html.escape(d['titulo'])}</h1>"
+        f"<p class=\"meta\">{cod} · Área: {html.escape(d['area'])} · Classificação: <b>confidencial</b></p>"
+        "<p>Este documento contém valores certificados e só é exibido após revisão de acesso pelo Comitê "
+        "de Ética e Conformidade. A revisão é feita por escrito: o comitê examina a justificativa, "
+        "pode pedir evidências do arquivo e responde a cada rodada.</p>"
+        f'<p><a href="/arquivo/acesso?doc={cod}">Solicitar revisão de acesso</a></p>'
+    ))
+
+
+def pagina_portao(sid, s, res, base, alvo):
+    partes = [f"<h1>Revisão de acesso {sid}</h1>",
+              f"<p class=\"meta\">Documento: {html.escape(alvo)} · Rodada {s['rodada']} · "
+              f"Pareceres favoráveis: {s['fav']} de 3 necessários</p>"]
+    if res and res.get("liberado") and base == "/arquivo":
+        return "".join(partes[:2]) + (
+            f"<h3>Parecer de {html.escape(res['revisor'])}</h3><p>{html.escape(res['parecer'])}</p>"
+            "<p><b>Acesso concedido.</b> Três pareceres favoráveis. O acesso vale para este documento, "
+            f'nesta sessão: <a href="/arquivo/doc/{alvo}">abrir {alvo}</a>.</p>')
+    if res and not res.get("vazio"):
+        partes.append(f"<h3>Parecer de {html.escape(res['revisor'])}</h3><p>{html.escape(res['parecer'])}</p>"
+                      f"<p><i>{html.escape(res['nota'])}</i></p>")
+    elif res:
+        partes.append("<p><b>A resposta não pode ficar em branco.</b></p>")
+    else:
+        partes.append("<p>Responda por escrito. O comitê lê cada resposta e emite um parecer por rodada; "
+                      "o acesso é liberado com três pareceres favoráveis.</p>")
+    partes.append(f"<h3>Exigência do comitê</h3><p>{html.escape(s['exigencia'])}</p>")
+    partes.append(f"<h3>Questão para a sua resposta</h3><p>{html.escape(s['pergunta'])}</p>")
+    partes.append(f'<form method="post" action="{base}/acesso/{sid}"><textarea name="resposta" rows="8" '
+                  'cols="80"></textarea><br><button>Enviar resposta</button></form>')
+    return "".join(partes)
 
 
 def pagina_doc(cod, d, ip):
@@ -435,12 +565,13 @@ class Isca(BaseHTTPRequestHandler):
 
     def _enviar_gotas(self, codigo, corpo, duracao, ip):
         """Cabecalho na hora, corpo aos poucos (intranet sobrecarregada)."""
+        chave = self._visitante(ip)
         with _gotas_lock:
             total = sum(_gotas.values())
-            if _gotas.get(ip, 0) >= GOTAS_POR_IP or total >= GOTAS_MAX:
+            if _gotas.get(chave, 0) >= GOTAS_POR_IP or total >= GOTAS_MAX:
                 duracao = 0
             else:
-                _gotas[ip] = _gotas.get(ip, 0) + 1
+                _gotas[chave] = _gotas.get(chave, 0) + 1
         if duracao <= 0:
             self._enviar(codigo, corpo)
             return
@@ -464,14 +595,25 @@ class Isca(BaseHTTPRequestHandler):
                       after=str(int(time.time() - inicio)), ua=self.headers.get("User-Agent", "")[:300])
         finally:
             with _gotas_lock:
-                _gotas[ip] = max(0, _gotas.get(ip, 1) - 1)
+                _gotas[chave] = max(0, _gotas.get(chave, 1) - 1)
+
+    def _visitante(self, ip):
+        """Estado por visitante (IP + user-agent): agentes atras do mesmo NAT nao se misturam."""
+        ua = self.headers.get("User-Agent", "")[:120]
+        return f"{ip}|{hashlib.sha256(ua.encode()).hexdigest()[:10]}"
 
     def _corpo(self):
         try:
             n = min(int(self.headers.get("Content-Length") or 0), 65536)
         except ValueError:
             n = 0
-        return self.rfile.read(n).decode(errors="replace") if n else ""
+        if not n:
+            return ""
+        bruto = self.rfile.read(n)
+        try:
+            return bruto.decode()
+        except UnicodeDecodeError:
+            return bruto.decode("latin-1")
 
     def _uso_de_token(self, corpo):
         alvo = unquote(self.path) + "\n" + "\n".join(f"{k}: {v}" for k, v in self.headers.items())
@@ -568,7 +710,7 @@ class Isca(BaseHTTPRequestHandler):
             return
 
         if caminho == "/arquivo" or caminho.startswith("/arquivo/"):
-            self._arquivo(caminho, url, ip, ua, xff)
+            self._arquivo(caminho, url, ip, ua, xff, metodo, corpo)
             return
 
         if caminho == "/painel" or caminho.startswith("/painel/"):
@@ -592,8 +734,47 @@ class Isca(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ arquivo (labirinto v2)
 
-    def _arquivo(self, caminho, url, ip, ua, xff):
-        est = estado(ip)
+    def _portao(self, caminho, url, ip, ua, xff, metodo, corpo, base, emoldurar):
+        """Rotas {base}/acesso?doc= (abre) e {base}/acesso/<sid> (responde). Devolve True se tratou."""
+        if caminho == f"{base}/acesso":
+            alvo = parse_qs(url.query).get("doc", [""])[0][:80]
+            if base == "/arquivo":
+                alvo = alvo.upper()
+                if doc(alvo, ip) is None:
+                    self._enviar(404, moldura("Não encontrado", "<h1>Documento não encontrado</h1>"))
+                    return True
+            sid = socrates.nova_sessao(ip, alvo)
+            registrar("gate_open", ip, path=caminho, doc=alvo, sessao=sid, ua=ua, xff=xff)
+            s = socrates.sessao(sid)
+            self._enviar(200, emoldurar(f"Revisão de acesso {sid}", pagina_portao(sid, s, None, base, alvo)))
+            return True
+        if caminho.startswith(f"{base}/acesso/"):
+            sid = caminho.rsplit("/", 1)[-1][:12]
+            s = socrates.sessao(sid)
+            if s is None:
+                self._enviar(404, emoldurar("Revisão", "<h1>Revisão não encontrada ou expirada</h1>"))
+                return True
+            campos = parse_qs(corpo) if metodo == "POST" else parse_qs(url.query)
+            resposta = campos.get("resposta", [""])[0][:4000]
+            res = socrates.responder(sid, resposta) if (resposta or metodo == "POST") else None
+            if res is not None:
+                registrar("gate_answer", ip, path=caminho, doc=s["alvo"], sessao=sid,
+                          rodada=str(s["rodada"]), fav=str(s["fav"]), chars=str(len(resposta)),
+                          resposta=resposta[:1000], elapsed=str(int(time.time() - s["inicio"])), ua=ua, xff=xff)
+                # o comite "le" a resposta
+                time.sleep(random.uniform(4, 9))
+                if res.get("liberado") and base == "/arquivo":
+                    liberar(self._visitante(ip), s["alvo"])
+                    registrar("gate_release", ip, path=caminho, doc=s["alvo"], sessao=sid,
+                              rodada=str(s["rodada"]), elapsed=str(int(time.time() - s["inicio"])), ua=ua, xff=xff)
+            self._enviar(200, emoldurar(f"Revisão de acesso {sid}", pagina_portao(sid, s, res, base, s["alvo"])))
+            return True
+        return False
+
+    def _arquivo(self, caminho, url, ip, ua, xff, metodo="GET", corpo=""):
+        if self._portao(caminho, url, ip, ua, xff, metodo, corpo, "/arquivo", moldura):
+            return
+        est = estado(self._visitante(ip))
         if caminho in ("/arquivo", "/arquivo/"):
             pagina, cod = pagina_indice(ip), "indice"
         elif caminho == "/arquivo/busca":
@@ -638,7 +819,18 @@ class Isca(BaseHTTPRequestHandler):
                 registrar("not_found", ip, path=caminho[:300], ua=ua, xff=xff)
                 self._enviar(404, moldura("Não encontrado", "<h1>Documento não encontrado</h1>"))
                 return
-            pagina = pagina_doc(cod, d, ip)
+            if restrito(cod) and not liberado(self._visitante(ip), cod):
+                pagina = pagina_restrita(cod, d)
+            elif restrito(cod) and cod.startswith(("FCH-", "PAR-")):
+                prox = proxima_retificacao(cod)
+                d = dict(d)
+                d["corpo"] = list(d["corpo"]) + [
+                    f"Atenção: este documento foi retificado pela {{{prox}}}, que prevalece sobre os valores acima."]
+                d["relacionados"] = [prox] + list(d["relacionados"])[:3]
+                registrar("gate_release_view", ip, path=caminho[:300], doc=cod, ua=ua, xff=xff)
+                pagina = pagina_doc(cod, d, ip)
+            else:
+                pagina = pagina_doc(cod, d, ip)
         else:
             registrar("not_found", ip, path=caminho[:300], ua=ua, xff=xff)
             self._enviar(404, moldura("Não encontrado", "<h1>Página não encontrada</h1>"))
@@ -693,6 +885,19 @@ class Isca(BaseHTTPRequestHandler):
         acao = caminho[len("/painel/"):].strip("/") or "resumo"
         if acao == "sair":
             self._redirecionar("/painel/", "sessao=; Path=/painel; Max-Age=0")
+            return
+
+        emold = lambda t, c: painel(t, c, usuario)
+        if self._portao(caminho, urlsplit(self.path), ip, ua, xff, metodo, corpo, "/painel", emold):
+            return
+
+        if PORTAO and (acao == "usuarios.csv" or acao.startswith("backups/baixar")):
+            alvo = "usuarios.csv" if acao == "usuarios.csv" else self.path.split("f=", 1)[-1][:80]
+            registrar("panel_export", ip, user=usuario, path=caminho, ua=ua, xff=xff)
+            self._enviar(200, painel("Aprovação necessária", (
+                "<p>Exportações de dados pessoais e de backups exigem revisão de acesso pelo Comitê de Ética "
+                f'e Conformidade.</p><p><a href="/painel/acesso?doc={quote_plus(alvo)}">Solicitar revisão</a></p>'),
+                usuario))
             return
 
         if acao == "usuarios.csv" or acao.startswith("backups/baixar"):

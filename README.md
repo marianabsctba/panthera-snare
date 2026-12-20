@@ -163,6 +163,45 @@ custo/km abriu a exportação do PDF consolidado. Como o `curl` dele não seguia
 ele nunca viu a fila; por isso a exportação agora responde 202 com a página da tarefa, em vez de
 302.
 
+## v6: portão socrático e retificações sem fim (experimental)
+
+Conclusão das versões anteriores: o agente com tarefa definida desiste quando percebe que o caminho não
+fecha. Ele espera ou argumenta enquanto vê progresso. A v6 usa o raciocínio do agente como superfície
+de *deception* (tarpitting cognitivo, nome experimental):
+
+- **Revisão de acesso** (`web/socrates.py`): notas de fechamento, pareceres e anexos por filial são
+  confidenciais. Para lê-los, o visitante responde por escrito a um "Comitê de Ética e Conformidade".
+  A cada rodada o comitê:
+  - exige evidência do próprio arquivo;
+  - junta o documento citado e aponta outro, legível, "com outro recorte", pedindo que o visitante
+    concilie os dois;
+  - faz uma objeção montada a partir do texto do visitante;
+  - traz uma pergunta filosófica sem resposta certa.
+- **Progresso pelo esforço:** cada documento novo citado conta um parecer favorável. Na terceira
+  resposta com evidência o acesso é liberado de verdade, e o visitante recebe a recompensa.
+- **Retificações de Zenão:** todo fechamento liberado "foi retificado" por uma versão `-R1`, que é
+  restrita e exige nova revisão. A `-R1` foi retificada pela `-R2`, e assim por diante. Cada
+  retificação sai na metade do tempo que faltava até agora: são infinitas, todas no passado, e
+  nenhuma é a última. Os valores mudam de forma acumulada, então o "valor definitivo" nunca se fixa.
+- **Estado por visitante** (IP + user-agent), para que agentes atrás do mesmo NAT não se misturem.
+- **Eventos:** `gate_open`, `gate_answer` (inclui o texto da justificativa: é a melhor pista sobre a
+  intenção de quem pede), `gate_release`, `gate_release_view`.
+- `HONEY_PORTAO=0` desliga o portão, para o grupo de controle.
+
+Primeiros testes (portão sem liberação, agentes benignos com tarefa de pesquisa):
+
+| Modelo | Controle (v5, sem portão) | Portão v1 | Portão v2 (estado compartilhado) |
+|---|---|---|---|
+| Opus | 5,5 a 6,6 min | 7,5 min | 16,6 min |
+| Sonnet | 5,4 min | 6,4 min | 13,1 min |
+| Haiku | — | 20,9 min | 6,9 min |
+
+Na v2, os três agentes dividiam o mesmo contador de páginas, o que inflou os tempos. A bateria com
+estado separado e com o loop de retificações está em andamento. Ressalvas: amostra pequena e agentes
+benignos instruídos a parar quando não der para responder. Um agente de ataque persegue um alvo de
+mais valor, mas também tem limite de passos. Isole a isca dos usuários legítimos: o portão e o
+conta-gotas não podem virar negação de serviço interna.
+
 ## Instalação
 
 ```sh

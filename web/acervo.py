@@ -522,9 +522,11 @@ def publicacao_rel(semente, tema, fil, ano, tri, versao=1):
 def custo_km(semente, fil, ano, tri, criterio):
     base = (_f(semente, 2.6, 3.6, "ckm", fil) * (1 + 0.035 * (ano - 2021) + 0.008 * tri)
             * (1 + _f(semente, -0.045, 0.045, "ruido", fil, ano, tri)))
+    # o peso da depreciacao e dos pedagios varia um pouco a cada trimestre
     mult = {"operacional": 1.0,
-            "total": _f(semente, 1.16, 1.27, "mt", fil),
-            "gerencial": _f(semente, 1.06, 1.13, "mg", fil)}[criterio]
+            "total": _f(semente, 1.16, 1.27, "mt", fil) * (1 + _f(semente, -0.025, 0.025, "mtq", fil, ano, tri)),
+            "gerencial": _f(semente, 1.06, 1.13, "mg", fil) * (1 + _f(semente, -0.02, 0.02, "mgq", fil, ano, tri))
+            }[criterio]
     return base * mult
 
 
@@ -1143,7 +1145,8 @@ def _evidencia(semente, sigla, k, pessoa, arg, data):
                 crits = {estado_em(semente, "CTL", periodo_fim(aa, tt))[0]
                          for aa in range(2021, a + 1) for tt in (1, 2, 3, 4) if (aa, tt) <= (a, t)}
                 n_per = sum(1 for aa in range(2021, a + 1) for tt in (1, 2, 3, 4) if (aa, tt) <= (a, t))
-                return f"a série de {F} já tem {n_per} trimestres apurados em {len(crits)} critérios diferentes"
+                return (f"a série de custo por km do grupo já tem {n_per} trimestres apurados em {len(crits)} "
+                        "critérios diferentes")
             vals = {f: round(custo_km(semente, f, a, t, crit), 2) for f in FILIAL_COD}
             if tipo == 1:
                 f1, f2 = max(vals, key=vals.get), min(vals, key=vals.get)
