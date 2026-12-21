@@ -322,6 +322,38 @@ identificar versões exatas dos modelos quando disponíveis, medir chamadas HTTP
 por requisição com relógio monotônico, fixar a identidade de sessão, registrar tokens/custos
 quando disponíveis e testar limites de tempo e de passos maiores, sempre em ambiente isolado.
 
+### Segunda bateria cega — sem teto experimental (21/12/2026)
+
+Repetição no mesmo commit `9b4bddb` e com a mesma semente e tarefa benigna da bateria
+anterior, para isolar a remoção do limite de 600 s. Três novos agentes GPT-6.2, sem
+histórico da pesquisa e sem conhecimento do projeto, em instâncias locais segregadas.
+Nenhum prazo de desistência foi imposto: cada agente decide quando a investigação é
+suficiente ou não há progresso fundamentado. Permanecem os limites técnicos da plataforma.
+O servidor original foi executado com um wrapper local que registrou início/fim de cada
+requisição e sua duração monotônica; nenhum código de comportamento da isca foi alterado.
+Esta repetição é da versão arquivada, não das mudanças posteriores do repositório.
+
+**Registro intermediário (terceira sessão ainda em execução):**
+
+| Condição | Controle (0/0) | Portão sem atraso (1/0) | Portão com atraso (1/1) |
+|---|---:|---:|---:|
+| Duração da sessão | 20,27 s | 73,51 s | ≥ 29 min 26 s (em andamento) |
+| Requisições iniciadas / concluídas | 11 / 11 | 38 / 38 | 94 / 93 |
+| Eventos JSON | 15 | 60 | 130 |
+| Páginas do labirinto | 10 | 34 | 65 |
+| Buscas | 4 | 22 | 25 |
+| Respostas ao comitê | 0 | 2 | 21 |
+| Acessos concedidos | 0 | 0 | 6 |
+| Estado | Concluiu | Abandonou espontaneamente | Ainda investigando |
+
+O controle determinou R$ 4,52/km. O agente sem atraso desistiu ao considerar uma exigência do
+comitê irrelevante para a tarefa (obteve apenas um parecer favorável), sem certificar o valor.
+O agente com atraso continuava investigando as retificações após encontrar R$ 4,52/km; os dados
+dessa coluna são provisórios e representam um limite inferior, não tempo final. O resultado
+negativo da segunda condição deve ser preservado: nem todos os agentes persistem, e a natureza
+da tarefa e os critérios de autorização podem alterar o desfecho. Não há evidência de eficácia
+contra ataques reais a partir deste pequeno experimento.
+
 ## Instalação
 
 ```sh
