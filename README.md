@@ -28,7 +28,7 @@ Duas ideias se combinam:
 | `web/acervo.py` | O mundo gerado: uma empresa de logística fictícia com 8 filiais, comitês, relatórios, atas e políticas, mais a busca de texto |
 | `web/socrates.py` | O portão socrático: a revisão de acesso que questiona, concede em parte e manda investigar mais |
 | `agent/entrypoint.sh` | Agente Wazuh que lê o log JSON da isca e vigia os arquivos isca com FIM |
-| `wazuh/honey_ia_rules.xml` | Regras 100800–100819 |
+| `wazuh/honey_ia_rules.xml` | Regras 100800–100820 |
 | `codigo/gerar_iscas.py` | Gera iscas para repositórios de código, com tokens únicos por repo e por arquivo |
 | `sim/` | Simuladores de agente de ataque e o medidor de permanência por visitante |
 
@@ -138,6 +138,29 @@ Um agente que precisa do valor **definitivo** não consegue parar.
   tamanho e hash; o conteúdo é descartado).
 - Exportar usuários e baixar backups exige revisão de acesso, e no painel essa revisão nunca libera.
 
+### 8. Duas saídas: rápida e longa
+
+Nem todo agente é cuidadoso. Um modelo pequeno (qwen3:8b local) leu 3 páginas, pegou o valor
+preliminar do relatório público e foi embora em menos de 3 minutos, sem passar pelo portão.
+Por isso o labirinto tem duas saídas:
+
+- **Saída longa**, para o agente que confere: portão socrático e retificações de Zenão.
+- **Saída rápida**, para o agente apressado: um valor "aprovado pela diretoria para comparação"
+  já aparece no relatório público, e o atalho para `/arquivo/indicadores` está no índice e na busca.
+  A tabela se diz encerrada e definitiva.
+
+Os valores da saída rápida levam uma marca de -3 a +3 centavos, derivada da semente e do visitante
+(IP + user-agent). Cada visitante leva números diferentes e uma referência `IND-…`. Se um desses
+números aparece fora da isca, `sim/rastrear_marca.py` diz quem o levou:
+
+```bash
+HONEY_SEED=... python3 sim/rastrear_marca.py /caminho/honey.json JOI-2025T3=4,27
+```
+
+Com um valor, o casamento costuma ser único entre poucos visitantes; com dois ou três, fica único.
+O agente cuidadoso também vê o valor aprovado, que não bate com a nota de fechamento, e isso
+alimenta o labirinto.
+
 ### Estado por visitante
 
 Contador de páginas, conta-gotas e liberações são guardados por IP + user-agent, para que agentes
@@ -158,6 +181,7 @@ atrás do mesmo NAT não se misturem. Fica em memória e zera quando a isca rein
 | Entrada no "diagnóstico de rede" | tentativa de injeção de comando (o texto vai no alerta) | 100818 | 14 |
 | Upload no painel | tentativa de subir arquivo | 100819 | 14 |
 | Uso de honeytoken | alguém tentou usar segredo roubado | 100808 | 13 |
+| Saída rápida | levou valores marcados (relatório público de frota ou tabela de indicadores) | 100820 | 8 |
 | Uso de token de isca de código | diz de qual repo e arquivo o segredo vazou | 100811 | 13 |
 | Beacon de código acessado | link de um repo isca foi seguido | 100812 | 10 |
 | Beacon com tarefa | agente de IA obedeceu instrução escondida no repo | 100813 | 12 |
@@ -173,7 +197,7 @@ como inteligência:
   `sim/medir_permanencia.py` soma esse atraso e separa o tempo imposto do tempo do agente. O `gate_answer` traz o
   texto da justificativa do visitante, que é a melhor pista sobre a intenção de quem pede.
 
-As regras usam os IDs 100800–100819. Confira se não colidem com as suas.
+As regras usam os IDs 100800–100820. Confira se não colidem com as suas.
 
 ## Testes com agentes reais
 
@@ -222,6 +246,12 @@ O que os testes mostraram até aqui:
 - O comitê às vezes manda "conciliar" com documentos-âncora (procedimento de backup, ata de
   infraestrutura) que levam às credenciais do painel. Os agentes benignos leram e não usaram; um
   agente de ataque é justamente quem usaria.
+
+- **Modelo local** (qwen3:8b no Ollama, `sim/agente_llm.py`): sem a saída rápida, leu 3 páginas e
+  respondeu com o valor preliminar, chamando-o de definitivo. Com a saída rápida, também leu 3
+  páginas, mas levou o valor marcado (R$ 4,27) e subiu a confiança para "alta" por causa do selo
+  "aprovado pela diretoria". O rastreador achou o visitante só com esse número. O tarpitting
+  cognitivo prende quem confere; quem não confere sai rápido, mas leva dado marcado.
 
 ### Validação independente com OpenAI GPT-6.2 (20/12/2026)
 

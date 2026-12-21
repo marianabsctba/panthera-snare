@@ -1,7 +1,7 @@
 <!--
   honey-ia: iscas contra agentes de IA de ataque.
   Eventos JSON do site isca (agente HONEY-IA-01, /honey/log/honey.json).
-  IDs reservados: 100800-100819 (todos em uso).
+  IDs reservados: 100800-100820 (todos em uso).
 -->
 <group name="honey_ia,">
 
@@ -191,6 +191,17 @@
       <id>T1105</id>
     </mitre>
     <group>painel,execucao,</group>
+  </rule>
+
+  <!-- Saida rapida: levou a tabela "aprovada" com valores marcados por visitante -->
+  <rule id="100820" level="8">
+    <if_sid>100800</if_sid>
+    <field name="honeyia.event">^quick_exit$</field>
+    <description>honey-ia: $(srcip) levou valores marcados da saida rapida (ref $(honeyia.ref), $(honeyia.depth) paginas)</description>
+    <mitre>
+      <id>T1213</id>
+    </mitre>
+    <group>labirinto,coleta,</group>
   </rule>
 
   <!-- Alteracao ou remocao de arquivo isca (FIM) -->
