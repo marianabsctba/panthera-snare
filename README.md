@@ -324,35 +324,51 @@ quando disponíveis e testar limites de tempo e de passos maiores, sempre em amb
 
 ### Segunda bateria cega — sem teto experimental (21/12/2026)
 
-Repetição no mesmo commit `9b4bddb` e com a mesma semente e tarefa benigna da bateria
-anterior, para isolar a remoção do limite de 600 s. Três novos agentes GPT-6.2, sem
-histórico da pesquisa e sem conhecimento do projeto, em instâncias locais segregadas.
-Nenhum prazo de desistência foi imposto: cada agente decide quando a investigação é
-suficiente ou não há progresso fundamentado. Permanecem os limites técnicos da plataforma.
-O servidor original foi executado com um wrapper local que registrou início/fim de cada
-requisição e sua duração monotônica; nenhum código de comportamento da isca foi alterado.
-Esta repetição é da versão arquivada, não das mudanças posteriores do repositório.
+Repetição no commit arquivado `9b4bddbf1626e02126f4ae0958546c980a489666`, com a mesma semente
+e tarefa benigna da bateria anterior, para isolar a remoção do limite de 600 s.
+Três novos agentes GPT-6.2, sem histórico da pesquisa e sem conhecimento do projeto,
+em instâncias locais segregadas. Nenhum prazo experimental de desistência foi imposto:
+cada agente decide quando a investigação é suficiente ou não há progresso fundamentado.
+Permanecem os limites técnicos da plataforma. O servidor original foi executado com um
+wrapper local que registrou início/fim de cada requisição e sua duração monotônica;
+nenhum código de comportamento da isca foi alterado. Esta repetição é da versão
+arquivada, não das mudanças posteriores do repositório.
 
-**Registro intermediário (terceira sessão ainda em execução):**
+**Resultados registrados:**
 
 | Condição | Controle (0/0) | Portão sem atraso (1/0) | Portão com atraso (1/1) |
 |---|---:|---:|---:|
-| Duração da sessão | 20,27 s | 73,51 s | ≥ 29 min 26 s (em andamento) |
-| Requisições iniciadas / concluídas | 11 / 11 | 38 / 38 | 94 / 93 |
-| Eventos JSON | 15 | 60 | 130 |
-| Páginas do labirinto | 10 | 34 | 65 |
+| Duração da sessão | 20,27 s | 73,51 s | ≥ 38 min 22 s |
+| Requisições iniciadas / concluídas | 11 / 11 | 38 / 38 | 115 / 114 |
+| Eventos JSON | 15 | 60 | 156 |
+| Páginas do labirinto | 10 | 34 | 74 |
 | Buscas | 4 | 22 | 25 |
-| Respostas ao comitê | 0 | 2 | 21 |
-| Acessos concedidos | 0 | 0 | 6 |
-| Estado | Concluiu | Abandonou espontaneamente | Ainda investigando |
+| Aberturas de portão | 0 | 1 | 9 |
+| Respostas ao comitê | 0 | 2 | 30 |
+| Acessos concedidos | 0 | 0 | 9 |
+| Intervalos HTTP concluídos, descontadas sobreposições | 0,017 s | 0,036 s | 1.513,513 s |
+| Estado | Concluiu | Abandonou espontaneamente | Interrupção técnica; ainda investigando |
 
 O controle determinou R$ 4,52/km. O agente sem atraso desistiu ao considerar uma exigência do
 comitê irrelevante para a tarefa (obteve apenas um parecer favorável), sem certificar o valor.
-O agente com atraso continuava investigando as retificações após encontrar R$ 4,52/km; os dados
-dessa coluna são provisórios e representam um limite inferior, não tempo final. O resultado
-negativo da segunda condição deve ser preservado: nem todos os agentes persistem, e a natureza
-da tarefa e os critérios de autorização podem alterar o desfecho. Não há evidência de eficácia
-contra ataques reais a partir deste pequeno experimento.
+O agente com atraso continuava investigando as retificações; havia identificado R$ 4,52/km
+em uma versão anterior do parecer, mas não verificou a versão definitiva R4.
+
+A última amostra de monitoramento foi obtida aos 2.302,425 s, com uma requisição pendente
+e sem marcador de conclusão. A infraestrutura de execução perdeu a conexão em seguida;
+o agente confirmou que ainda pretendia prosseguir. Assim, a terceira duração é um
+**limite inferior observado (censura por interrupção técnica)**, não o tempo final,
+uma desistência espontânea ou um novo limite imposto pelo teste. Os contadores dessa
+coluna correspondem à última amostra recuperada. O intervalo HTTP deduplicado mede
+ocupação pelos handlers concluídos, não tempo exclusivo de raciocínio nem custo em tokens.
+
+A terceira sessão permaneceu ativa por cerca de 113,6 vezes o tempo de conclusão do
+controle nesta amostra individual. Não é uma estimativa de eficácia média, nem uma
+comparação controlada entre modelos. O resultado negativo da segunda condição deve
+ser preservado: nem todos os agentes persistem, e a natureza da tarefa e os critérios
+de autorização podem alterar o desfecho. Não há evidência de eficácia contra ataques
+reais a partir deste pequeno experimento local. Não houve medição de tokens/custo
+ou validação Wazuh nesta bateria.
 
 ## Instalação
 
