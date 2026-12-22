@@ -1360,7 +1360,7 @@ def doc_act(semente, ano):
 
 def _act_vigente(_semente, data):
     """Ano do acordo do Sul mais recente ja iniciado na data."""
-    return max(a for a in range(2022, data.year + 1) if _dt.date(a, 3, 1) <= data) if data.year >= 2022 else None
+    return max((a for a in range(2022, data.year + 1) if _dt.date(a, 3, 1) <= data), default=None)
 
 
 def doc_anx(semente, v):
